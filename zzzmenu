@@ -1,0 +1,2174 @@
+-- Script completo en 1 bloque (Xeno / Delta Safe): Login (Login/Register + Remember Me + Show/Hide + 0.10 Speed + Sparkles) + ZZZ MENU + Sparkles + Streamer Proof Fixed + Color Pickers ESP/FOV + Emotes (16) + Music + Classic Noob Bodypart + Aimbot/SilentAim/FOV + Mobile Close/Toggle
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local TeleportService = game:GetService("TeleportService")
+local SoundService = game:GetService("SoundService")
+local ContentProvider = game:GetService("ContentProvider")
+
+local VirtualInputManager = nil
+pcall(function() VirtualInputManager = game:GetService("VirtualInputManager") end)
+
+local player = Players.LocalPlayer
+local playerGui = player and (player:FindFirstChild("PlayerGui") or player:WaitForChild("PlayerGui", 10))
+if not player or not playerGui then return end
+
+pcall(function()
+	for _, name in ipairs({ "FpsMenuRedUI", "LeuuMenuRedUI", "ZZZMenuRedUI", "ModernLoginUI" }) do
+		local g = playerGui:FindFirstChild(name)
+		if g then g:Destroy() end
+	end
+end)
+
+local hasDrawing = false
+pcall(function()
+	if typeof(Drawing) == "table" and typeof(Drawing.new) == "function" then
+		local probe = Drawing.new("Circle")
+		if probe then
+			probe.Visible = false
+			if probe.Remove then probe:Remove() end
+			hasDrawing = true
+		end
+	end
+end)
+
+local function safeNewDrawing(kind)
+	if not hasDrawing then return nil end
+	local ok, obj = pcall(function() return Drawing.new(kind) end)
+	return ok and obj or nil
+end
+
+local function safeSetProp(obj, prop, val)
+	if not obj then return end
+	pcall(function() obj[prop] = val end)
+end
+
+local function safeRemoveDrawing(obj)
+	if not obj then return end
+	pcall(function()
+		obj.Visible = false
+		if obj.Remove then obj:Remove() end
+	end)
+end
+
+local function safeHttpGet(url)
+	local body = nil
+	for _, fn in ipairs({ request, http_request }) do
+		if not body and typeof(fn) == "function" then
+			pcall(function()
+				local r = fn({ Url = url, Method = "GET" })
+				if type(r) == "table" and type(r.Body) == "string" and r.Body ~= "" then body = r.Body end
+			end)
+		end
+	end
+	if not body and typeof(game.HttpGet) == "function" then
+		pcall(function()
+			local res = game:HttpGet(url)
+			if type(res) == "string" and res ~= "" then body = res end
+		end)
+	end
+	return body
+end
+
+local VALID_PASSWORD = "ZZZ"
+local CORNER_AVATAR_USERNAME = "levis1281"
+local MAX_WAYPOINTS = 30
+local RIGHT_ART_ASSET = ""
+local RIGHT_ART_LOCAL_FILE = "9790_right.png"
+local CONFIG_FILE = "ZZZMenu_config.json"
+
+local function loadRobloxUsernameThumbnail(username, thumbType, thumbSize, targetImageLabel)
+	if not targetImageLabel or not targetImageLabel.Parent then return end
+	task.spawn(function()
+		local uid = nil
+		if username and username ~= "" then
+			pcall(function()
+				uid = Players:GetUserIdFromNameAsync(username)
+			end)
+		end
+		if uid then
+			local ok, url = pcall(function()
+				return Players:GetUserThumbnailAsync(uid, thumbType, thumbSize)
+			end)
+			if ok and url and targetImageLabel.Parent then
+				targetImageLabel.Image = url
+				return
+			end
+		end
+		local okSelf, selfUrl = pcall(function()
+			return Players:GetUserThumbnailAsync(player.UserId, thumbType, thumbSize)
+		end)
+		if okSelf and selfUrl and targetImageLabel.Parent then
+			targetImageLabel.Image = selfUrl
+		end
+	end)
+end
+
+local COLORS = {
+	SidebarBg = Color3.fromRGB(0, 0, 0), MainBg = Color3.fromRGB(0, 0, 0),
+	TopbarBg = Color3.fromRGB(8, 8, 10), CardBg = Color3.fromRGB(0, 0, 0),
+	CardHeader = Color3.fromRGB(16, 16, 20), ControlBg = Color3.fromRGB(22, 22, 28),
+	InputBg = Color3.fromRGB(14, 14, 18), Border = Color3.fromRGB(38, 38, 47),
+	AccentRed = Color3.fromRGB(235, 42, 48), AccentHover = Color3.fromRGB(252, 62, 68),
+	AccentDark = Color3.fromRGB(52, 20, 23), TextMain = Color3.fromRGB(244, 244, 248),
+	TextSilver = Color3.fromRGB(198, 202, 212), TextMuted = Color3.fromRGB(148, 148, 162),
+	TextDim = Color3.fromRGB(96, 96, 110), Success = Color3.fromRGB(34, 197, 94),
+	Warning = Color3.fromRGB(250, 204, 21),
+}
+
+local COLOR_PALETTE = {
+	{ name = "Rojo", color = Color3.fromRGB(235, 42, 48) },
+	{ name = "Blanco", color = Color3.fromRGB(245, 245, 250) },
+	{ name = "Cian", color = Color3.fromRGB(45, 212, 191) },
+	{ name = "Amarillo", color = Color3.fromRGB(250, 204, 21) },
+	{ name = "Morado", color = Color3.fromRGB(168, 85, 247) },
+	{ name = "Naranja", color = Color3.fromRGB(249, 115, 22) },
+	{ name = "Verde", color = Color3.fromRGB(34, 197, 94) },
+}
+
+local SIDEBAR_GROUPS = {
+	{ group = "", items = { { name = "Player", icon = "" }, { name = "Weapons", icon = "" } } },
+	{ group = "", items = { { name = "Vehicles", icon = "" }, { name = "Players", icon = "" } } },
+	{ group = "", items = { { name = "Music", icon = "" }, { name = "Emotes", icon = "" }, { name = "Positions", icon = "" }, { name = "Visuals", icon = "" }, { name = "Configs", icon = "" }, { name = "Executor", icon = "" } } },
+}
+
+local HITBOX_ZONES = {
+	{ key = "Head", label = "Head", candidates = { "Head" }, fill = Color3.fromRGB(245, 205, 48) },
+	{ key = "Torso", label = "Torso", candidates = { "UpperTorso", "Torso", "HumanoidRootPart" }, fill = Color3.fromRGB(13, 105, 172) },
+	{ key = "LeftArm", label = "Left Arm", candidates = { "LeftUpperArm", "Left Arm", "LeftLowerArm" }, fill = Color3.fromRGB(245, 205, 48) },
+	{ key = "RightArm", label = "Right Arm", candidates = { "RightUpperArm", "Right Arm", "RightLowerArm" }, fill = Color3.fromRGB(245, 205, 48) },
+	{ key = "LeftLeg", label = "Left Leg", candidates = { "LeftUpperLeg", "Left Leg", "LeftLowerLeg" }, fill = Color3.fromRGB(164, 189, 71) },
+	{ key = "RightLeg", label = "Right Leg", candidates = { "RightUpperLeg", "Right Leg", "RightLowerLeg" }, fill = Color3.fromRGB(164, 189, 71) },
+}
+
+local EMOTE_PRESETS = {
+	{ name = "Wave", id = "rbxassetid://507770239", looped = false },
+	{ name = "Point", id = "rbxassetid://507770453", looped = false },
+	{ name = "Cheer", id = "rbxassetid://507770677", looped = true },
+	{ name = "Dance 1", id = "rbxassetid://507771019", looped = true },
+	{ name = "Dance 2", id = "rbxassetid://507776043", looped = true },
+	{ name = "Laugh", id = "rbxassetid://507770818", looped = true },
+	{ name = "Stadium", id = "rbxassetid://507771955", looped = true },
+	{ name = "Salute", id = "rbxassetid://3360686498", looped = false },
+	{ name = "Dance 3", id = "rbxassetid://507772104", looped = true },
+	{ name = "Tilt", id = "rbxassetid://3360689775", looped = false },
+	{ name = "Panic", id = "rbxassetid://3360682524", looped = true },
+	{ name = "Shy", id = "rbxassetid://3360692915", looped = true },
+	{ name = "Robot", id = "rbxassetid://3338025566", looped = true },
+	{ name = "Crying", id = "rbxassetid://3360680778", looped = true },
+	{ name = "Shrug", id = "rbxassetid://3360690997", looped = false },
+	{ name = "Hello", id = "rbxassetid://3360686498", looped = false },
+}
+
+local DEFAULT_KEYBINDS = {
+	toggleMenu = "F1", streamerProof = "F2", godMode = "None",
+	fastCollect = "None", safeTpWaypoint = "None", fastRun = "None", fly = "F3",
+	noclip = "None", aimbot = "None", silentAim = "None", magicBullets = "None",
+	triggerbot = "None", carSpeedBoost = "None", carFly = "None", skeletons = "None", showNames = "None",
+}
+
+local KEYBIND_ORDER = {
+	{ key = "toggleMenu", label = "Toggle Menu" }, { key = "streamerProof", label = "Streamer Proof" },
+	{ key = "godMode", label = "God Mode" }, { key = "fastCollect", label = "Fast Collect" },
+	{ key = "safeTpWaypoint", label = "Safe TP Waypoint" }, { key = "fastRun", label = "Fast Run" },
+	{ key = "fly", label = "Fly" }, { key = "noclip", label = "Noclip" },
+	{ key = "aimbot", label = "Aimbot" }, { key = "silentAim", label = "Silent Aim" },
+	{ key = "magicBullets", label = "Magic Bullets" }, { key = "triggerbot", label = "Triggerbot" },
+	{ key = "carSpeedBoost", label = "Car Speed (Turbo)" }, { key = "carFly", label = "Car Fly" },
+	{ key = "skeletons", label = "Skeletons" }, { key = "showNames", label = "Show Names" },
+}
+
+local MUSIC_PLAYLIST = {
+	{ title = "Anuel AA - Flow Urbano 01", artist = "Anuel AA", id = "rbxassetid://1837879082" },
+	{ title = "Anuel AA - Calle Real 02", artist = "Anuel AA", id = "rbxassetid://1843497734" },
+	{ title = "Anuel AA - Noche Trap 03", artist = "Anuel AA", id = "rbxassetid://1845554017" },
+	{ title = "Anuel AA - Codigo Beat 04", artist = "Anuel AA", id = "rbxassetid://1837467137" },
+	{ title = "Anuel AA - Barrio Bass 05", artist = "Anuel AA", id = "rbxassetid://1841647093" },
+	{ title = "Anuel AA - Zona Oscura 06", artist = "Anuel AA", id = "rbxassetid://1836009566" },
+	{ title = "Anuel AA - Ritmo Fuerte 07", artist = "Anuel AA", id = "rbxassetid://1846458016" },
+	{ title = "Anuel AA - Clave 08", artist = "Anuel AA", id = "rbxassetid://1838626262" },
+	{ title = "Hades66 - Sombra Beat 01", artist = "Hades66", id = "rbxassetid://1843497734" },
+	{ title = "Hades66 - Trap Nocturno 02", artist = "Hades66", id = "rbxassetid://1837879082" },
+	{ title = "Hades66 - 420 Flow 03", artist = "Hades66", id = "rbxassetid://1841647093" },
+	{ title = "Hades66 - Calle Oscura 04", artist = "Hades66", id = "rbxassetid://1845554017" },
+	{ title = "Hades66 - Maleanteo Beat 05", artist = "Hades66", id = "rbxassetid://1837467137" },
+	{ title = "Hades66 - Sin Freno 06", artist = "Hades66", id = "rbxassetid://1838626262" },
+	{ title = "Hades66 - Subgrave 07", artist = "Hades66", id = "rbxassetid://1836009566" },
+	{ title = "Hades66 - Real Beat 08", artist = "Hades66", id = "rbxassetid://1846458016" },
+}
+
+local function normalizeAssetId(rawId)
+	local s = tostring(rawId or "")
+	s = string.gsub(s, "^%s*(.-)%s*$", "%1")
+	if s == "" then return "" end
+	if string.match(s, "^%d+$") then return "rbxassetid://" .. s end
+	if not string.match(s, "^rbxassetid://") and string.match(s, "%d+") then
+		local num = string.match(s, "%d+")
+		return "rbxassetid://" .. num
+	end
+	return s
+end
+
+local function cloneDefaultKeybinds()
+	local t = {}
+	for k, v in pairs(DEFAULT_KEYBINDS) do t[k] = v end
+	return t
+end
+
+local function keyCodeToName(kc)
+	return (typeof(kc) == "EnumItem" and kc.EnumType == Enum.KeyCode) and kc.Name or nil
+end
+
+local function isValidBindName(name)
+	if type(name) ~= "string" or name == "" then return false end
+	if name == "None" then return true end
+	local ok, item = pcall(function() return Enum.KeyCode[name] end)
+	return ok and typeof(item) == "EnumItem" and item.EnumType == Enum.KeyCode
+end
+
+local function formatBindLabel(b) return (not b or b == "None") and "Sin tecla" or b end
+local function formatOptionWithBind(t, b) return (b and b ~= "None") and (t .. " (" .. b .. ")") or t end
+local function getPaletteEntry(i) return COLOR_PALETTE[i] or COLOR_PALETTE[1] end
+
+-- Sistema de brillitos animados para UI
+local function attachSparkles(parentContainer, count, zIdx)
+	if not parentContainer then return nil end
+	local layer = Instance.new("Frame", parentContainer)
+	layer.Name = "SparkleLayer"
+	layer.Size = UDim2.fromScale(1, 1)
+	layer.BackgroundTransparency = 1
+	layer.BorderSizePixel = 0
+	layer.ZIndex = zIdx or 2
+	layer.Active = false
+
+	local sparkleColors = {
+		Color3.fromRGB(255, 255, 255),
+		Color3.fromRGB(255, 90, 96),
+		Color3.fromRGB(255, 225, 130),
+		Color3.fromRGB(160, 235, 255),
+	}
+
+	local rng = Random.new()
+	local items = {}
+	for i = 1, (count or 22) do
+		local sz = rng:NextInteger(2, 5)
+		local dot = Instance.new("Frame", layer)
+		dot.Size = UDim2.fromOffset(sz, sz)
+		dot.Position = UDim2.fromScale(rng:NextNumber(0.03, 0.97), rng:NextNumber(0.03, 0.97))
+		dot.BackgroundColor3 = sparkleColors[(i % #sparkleColors) + 1]
+		dot.BackgroundTransparency = rng:NextNumber(0.15, 0.85)
+		dot.BorderSizePixel = 0
+		dot.ZIndex = zIdx or 2
+		dot.Active = false
+		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+		table.insert(items, {
+			frame = dot,
+			phase = rng:NextNumber(0, math.pi * 2),
+			speed = rng:NextNumber(1.6, 3.8),
+			driftX = rng:NextNumber(-0.015, 0.015),
+			driftY = rng:NextNumber(-0.02, 0.02),
+			baseX = dot.Position.X.Scale,
+			baseY = dot.Position.Y.Scale,
+		})
+	end
+
+	local conn = RunService.RenderStepped:Connect(function()
+		if not layer.Parent then return end
+		local t = os.clock()
+		for _, it in ipairs(items) do
+			if it.frame.Parent then
+				local wave = (math.sin(t * it.speed + it.phase) + 1) * 0.5
+				it.frame.BackgroundTransparency = 0.88 - (wave * 0.78)
+				local nx = (it.baseX + math.sin(t * 0.45 + it.phase) * it.driftX) % 1
+				local ny = (it.baseY + math.cos(t * 0.4 + it.phase) * it.driftY) % 1
+				it.frame.Position = UDim2.fromScale(math.clamp(nx, 0.02, 0.98), math.clamp(ny, 0.02, 0.98))
+			end
+		end
+	end)
+
+	return {
+		layer = layer,
+		destroy = function()
+			if conn then conn:Disconnect() end
+			if layer and layer.Parent then layer:Destroy() end
+		end,
+	}
+end
+
+local function getHitboxZoneEntry(zoneKey)
+	for _, z in ipairs(HITBOX_ZONES) do if z.key == zoneKey then return z end end
+	return HITBOX_ZONES[1]
+end
+
+local function resolveTargetPart(char, zoneKey)
+	if not char then return nil end
+	for _, pName in ipairs(getHitboxZoneEntry(zoneKey).candidates) do
+		local p = char:FindFirstChild(pName)
+		if p and p:IsA("BasePart") then return p end
+	end
+	return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getCharParts()
+	local c = player.Character
+	return c and c:FindFirstChildOfClass("Humanoid"), c and c:FindFirstChild("HumanoidRootPart"), c
+end
+
+local function getVehicleSeatAndRoot()
+	local hum = getCharParts()
+	local seat = hum and hum.SeatPart
+	if not seat or not seat:IsA("VehicleSeat") then return nil, nil, nil end
+	local model = seat:FindFirstAncestorOfClass("Model")
+	local root = (model and model.PrimaryPart) or seat
+	return seat, model, root
+end
+
+local function straightenAndRepairVehicle()
+	local seat, model, root = getVehicleSeatAndRoot()
+	if not seat or not root then return false end
+	return pcall(function()
+		local look = root.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		flat = (flat.Magnitude < 0.01) and Vector3.new(0, 0, -1) or flat.Unit
+		local pos = root.Position + Vector3.new(0, 2.5, 0)
+		root.CFrame = CFrame.lookAt(pos, pos + flat, Vector3.yAxis)
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		if model then
+			for _, d in ipairs(model:GetDescendants()) do
+				if d:IsA("BasePart") then
+					d.AssemblyLinearVelocity = Vector3.zero
+					d.AssemblyAngularVelocity = Vector3.zero
+					if d.Name ~= "HumanoidRootPart" then d.CanCollide = true end
+				end
+			end
+		end
+	end)
+end
+
+local function makeDraggable(frame, handle)
+	local h = handle or frame
+	local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+	h.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true; dragStart = input.Position; startPos = frame.Position; dragInput = input
+			input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+		end
+	end)
+	h.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+local isAuthenticated, uiHiddenByClose = false, false
+local noclipWasActive, flyWasActive = false, false
+local listeningBindAction, listeningBindButton = nil, nil
+local healthWatcherConn, watchedHumanoidRef = nil, nil
+local fastCollectBusy, lastFastCollectTime, lastWorldScanTime = false, 0, 0
+local cachedPrompts, cachedClicks, totalCollectedCount, savedPromptDurations = {}, {}, 0, {}
+local safeTpBusy, safeTpCancelRequested = false, false
+local safeTpStatusText = "Listo · 0 lag (0/" .. tostring(MAX_WAYPOINTS) .. ")"
+local selectedTargetPlayer, stickyTargetPlayer = nil, nil
+local executorSourceCode = "-- ZZZ MENU Lua Executor\nprint('Listo para ejecutar')"
+local serverListCache, serverBrowserStatus, serverBrowserBusy, serverSortMode = {}, "Toca Actualizar para cargar", false, "ping"
+local lastTriggerFireTime, lastHitsoundTime = 0, 0
+local memoryConfig = nil
+local activePageKey = "Player"
+
+local state = {
+	godMode = false,
+	fastCollect = false, collectOnTp = false, tpInstantClean = true,
+	waypoints = {}, selectedWaypointIndex = 1,
+	fastRun = false, fastRunSpeed = 48, fly = false, flySpeed = 75, noclip = false,
+	aimbot = false, aimbotSmooth = 0.35,
+	silentAim = false, magicBullets = false, triggerbot = false,
+	targetingMethod = "Viewport", stickyAim = true, noDelay = false,
+	hitsound = false, fovEnabled = true, showFov = false,
+	visibleCheck = true, triggerDelayMs = 65, aimPart = "Head",
+	fovRadius = 135, fovColorIndex = 1,
+	carSpeedBoost = false, carSpeed = 165, carReverseSpeed = 24, carFly = false, carFlySpeed = 80,
+	skeletons = false, skeletonColorIndex = 2, showNames = true, nameColorIndex = 2, nameSize = 14,
+	streamerProof = false, autoLoadConfig = true,
+	keybinds = cloneDefaultKeybinds(),
+}
+
+local emoteState = { activeName = nil, activeTrack = nil, customId = "" }
+local musicState = { playing = false, loopTrack = true, index = 1, volume = 0.75, filter = "Todos", status = "Listo", customId = "" }
+local hitSound = Instance.new("Sound")
+hitSound.Name = "ZZZHitsound"; hitSound.SoundId = "rbxassetid://9119713951"; hitSound.Volume = 0.65
+pcall(function() hitSound.Parent = SoundService end)
+
+local musicSound = nil
+local musicEndedConn = nil
+local uiHooks = {}
+local renderPage, applyEspVisuals, syncVisibility, openMainMenuAfterLogin, clearPlayerSkeletonEntry
+
+local function refreshCurrentPageIf(p) if activePageKey == p then renderPage(p) end end
+local function updateWaypointStatus(t)
+	if t then safeTpStatusText = t end
+	if uiHooks.waypointStatus then uiHooks.waypointStatus(safeTpStatusText) end
+end
+local function updateFastCollectStatus(detail)
+	if uiHooks.fastCollectStatus then uiHooks.fastCollectStatus(state.fastCollect, totalCollectedCount, detail) end
+end
+local function updateHealthMeter()
+	if not uiHooks.healthMeter then return end
+	local hum = getCharParts()
+	if not hum then uiHooks.healthMeter(0, 0, 100, false); return end
+	local maxHp = math.max(hum.MaxHealth > 0 and hum.MaxHealth or 100, 1)
+	local curHp = math.clamp(hum.Health, 0, maxHp)
+	uiHooks.healthMeter(curHp / maxHp, math.floor(curHp + 0.5), math.floor(maxHp + 0.5), true)
+end
+local function updateFastRunMeter()
+	if not uiHooks.fastRunMeter then return end
+	local _, hrp = getCharParts()
+	local targetSpd = state.fastRun and state.fastRunSpeed or 16
+	local curSpd = targetSpd
+	if hrp and state.fastRun then
+		local hVel = Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z).Magnitude
+		if hVel > 1 then curSpd = math.floor(hVel + 0.5) end
+	end
+	uiHooks.fastRunMeter(state.fastRun and math.clamp((targetSpd - 16) / 144, 0.05, 1) or 0.08, curSpd, targetSpd, state.fastRun)
+end
+local function restoreFullHealth()
+	local hum = getCharParts()
+	if not hum then updateHealthMeter(); return false end
+	local ok = pcall(function()
+		if hum.MaxHealth <= 0 then hum.MaxHealth = 100 end
+		if hum.Health < hum.MaxHealth then hum.Health = hum.MaxHealth end
+	end)
+	updateHealthMeter()
+	return ok
+end
+local function playHitsound()
+	if (os.clock() - lastHitsoundTime) < 0.06 then return end
+	lastHitsoundTime = os.clock()
+	pcall(function() hitSound:Play() end)
+end
+
+-- Sistema de Emotes de Roblox
+local function stopCurrentEmote()
+	if emoteState.activeTrack then
+		pcall(function() emoteState.activeTrack:Stop(0.15) end)
+		emoteState.activeTrack = nil
+	end
+	emoteState.activeName = nil
+	if uiHooks.emoteStatus then uiHooks.emoteStatus("Emote detenido") end
+end
+
+local function playRobloxEmote(rawId, labelText, forceLoop)
+	local normId = normalizeAssetId(rawId)
+	if normId == "" then
+		if uiHooks.emoteStatus then uiHooks.emoteStatus("Ingresa un ID de emote") end
+		return false
+	end
+	local hum = getCharParts()
+	if not hum then
+		if uiHooks.emoteStatus then uiHooks.emoteStatus("Sin personaje activo") end
+		return false
+	end
+	stopCurrentEmote()
+	local ok, track = pcall(function()
+		local animator = hum:FindFirstChildOfClass("Animator")
+		if not animator then
+			animator = Instance.new("Animator")
+			animator.Parent = hum
+		end
+		local anim = Instance.new("Animation")
+		anim.AnimationId = normId
+		local loaded = animator:LoadAnimation(anim)
+		loaded.Priority = Enum.AnimationPriority.Action
+		if forceLoop ~= nil then
+			loaded.Looped = forceLoop
+		end
+		loaded:Play(0.15)
+		return loaded
+	end)
+	if ok and track then
+		emoteState.activeTrack = track
+		emoteState.activeName = labelText or normId
+		if uiHooks.emoteStatus then uiHooks.emoteStatus("Reproduciendo: " .. emoteState.activeName) end
+		return true
+	end
+	if uiHooks.emoteStatus then uiHooks.emoteStatus("No se pudo cargar el emote") end
+	return false
+end
+
+-- Reproductor de musica
+local function getFilteredPlaylist()
+	if musicState.filter == "Todos" then return MUSIC_PLAYLIST end
+	local out = {}
+	for _, tr in ipairs(MUSIC_PLAYLIST) do if tr.artist == musicState.filter then table.insert(out, tr) end end
+	return (#out > 0) and out or MUSIC_PLAYLIST
+end
+
+local function attachSoundToBestContainer(s)
+	local ok = pcall(function() s.Parent = SoundService end)
+	if not ok or not s.Parent then pcall(function() s.Parent = workspace end) end
+	if not s.Parent then pcall(function() s.Parent = playerGui end) end
+end
+
+local function ensureMusicSoundObject(assetId)
+	if musicEndedConn then musicEndedConn:Disconnect(); musicEndedConn = nil end
+	if musicSound then pcall(function() musicSound:Stop(); musicSound:Destroy() end) end
+	local s = Instance.new("Sound")
+	s.Name = "ZZZMusicTrack"
+	s.SoundId = normalizeAssetId(assetId)
+	s.Volume = math.clamp(musicState.volume, 0, 1)
+	s.Looped = musicState.loopTrack
+	s.RollOffMode = Enum.RollOffMode.Linear
+	attachSoundToBestContainer(s)
+	musicEndedConn = s.Ended:Connect(function()
+		if not musicState.playing then return end
+		if musicState.loopTrack then
+			pcall(function() s.TimePosition = 0; s:Play() end)
+		else
+			local list = getFilteredPlaylist()
+			if #list > 0 then
+				musicState.index = (musicState.index % #list) + 1
+				local nextTr = list[musicState.index]
+				s.SoundId = normalizeAssetId(nextTr.id)
+				pcall(function() s.TimePosition = 0; s:Play() end)
+				if uiHooks.music then uiHooks.music() end
+			end
+		end
+	end)
+	musicSound = s
+	return s
+end
+
+local function playAssetIdNow(assetId, labelText)
+	local norm = normalizeAssetId(assetId)
+	if norm == "" then
+		musicState.status = "ID vacio"
+		if uiHooks.music then uiHooks.music() end
+		return
+	end
+	local s = ensureMusicSoundObject(norm)
+	musicState.playing = true
+	musicState.status = "Cargando " .. (labelText or norm) .. "..."
+	if uiHooks.music then uiHooks.music() end
+
+	task.spawn(function()
+		pcall(function() ContentProvider:PreloadAsync({ s }) end)
+		if not s or not s.Parent or s.SoundId ~= norm or not musicState.playing then return end
+		if s.TimeLength == 0 then
+			local waited = 0
+			while waited < 1.2 and s.TimeLength == 0 and musicState.playing do
+				task.wait(0.1)
+				waited += 0.1
+			end
+		end
+		pcall(function()
+			s.Volume = math.clamp(musicState.volume, 0, 1)
+			s.Looped = musicState.loopTrack
+			s.TimePosition = 0
+			s:Play()
+		end)
+		task.wait(0.25)
+		if s and s.Parent and s.SoundId == norm then
+			if s.IsPlaying then
+				musicState.status = "Reproduciendo"
+			else
+				musicState.status = "Audio no disponible o bloqueado en este juego"
+			end
+			if uiHooks.music then uiHooks.music() end
+		end
+	end)
+end
+
+local function playTrackAt(idx)
+	local list = getFilteredPlaylist()
+	if #list == 0 then return end
+	musicState.index = ((idx - 1) % #list) + 1
+	local tr = list[musicState.index]
+	playAssetIdNow(tr.id, tr.title)
+end
+
+local function togglePlayPauseMusic()
+	local list = getFilteredPlaylist()
+	if #list == 0 then return end
+	if musicState.playing or (musicSound and musicSound.IsPlaying) then
+		musicState.playing = false
+		musicState.status = "Pausado"
+		if musicSound then pcall(function() musicSound:Pause() end) end
+		if uiHooks.music then uiHooks.music() end
+		return
+	end
+	local cur = list[math.clamp(musicState.index, 1, #list)]
+	local targetId = normalizeAssetId(cur and cur.id)
+	if not musicSound or not musicSound.Parent or musicSound.SoundId ~= targetId then
+		playTrackAt(musicState.index)
+		return
+	end
+	musicState.playing = true
+	pcall(function()
+		musicSound.Volume = math.clamp(musicState.volume, 0, 1)
+		musicSound.Looped = musicState.loopTrack
+		musicSound:Resume()
+		if not musicSound.IsPlaying then musicSound:Play() end
+	end)
+	musicState.status = (musicSound and musicSound.IsPlaying) and "Reproduciendo" or "Reintentando..."
+	if uiHooks.music then uiHooks.music() end
+end
+
+local function setMusicVolume(v01)
+	musicState.volume = math.clamp(v01, 0, 1)
+	if musicSound then pcall(function() musicSound.Volume = musicState.volume end) end
+end
+
+-- Mundo, Fast Collect, Waypoints, Servidores, Config
+local function getInstancePos(inst)
+	if not inst then return nil end
+	if inst:IsA("BasePart") then return inst.Position
+	elseif inst:IsA("Attachment") then return inst.WorldPosition
+	elseif inst:IsA("Model") then
+		local p = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
+		return p and p.Position or nil
+	end
+end
+local function hasKeywordBlob(inst, words)
+	local blob = inst:IsA("ProximityPrompt")
+		and string.lower((inst.Name or "") .. " " .. (inst.ActionText or "") .. " " .. (inst.ObjectText or ""))
+		or string.lower(inst.Name or "")
+	local anc = inst.Parent
+	for _ = 1, 4 do
+		if not anc then break end
+		blob ..= " " .. string.lower(anc.Name or ""); anc = anc.Parent
+	end
+	for _, w in ipairs(words) do if string.find(blob, w, 1, true) then return true end end
+	return false
+end
+local function refreshWorldInteractablesCache(force)
+	local now = os.clock()
+	if not force and (now - lastWorldScanTime) < 0.8 then return end
+	lastWorldScanTime = now
+	local pr, cl = {}, {}
+	pcall(function()
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Enabled then table.insert(pr, d)
+			elseif d:IsA("ClickDetector") then table.insert(cl, d) end
+		end
+	end)
+	cachedPrompts, cachedClicks = pr, cl
+end
+local function triggerPromptInteraction(prompt, instantOnly)
+	if not prompt or not prompt.Parent then return false end
+	local fired = false
+	if typeof(fireproximityprompt) == "function" then pcall(function() fireproximityprompt(prompt); fired = true end) end
+	if not fired then
+		pcall(function()
+			prompt:InputHoldBegin()
+			if not instantOnly then task.wait(math.clamp(prompt.HoldDuration or 0.08, 0.02, 0.25)) end
+			prompt:InputHoldEnd(); fired = true
+		end)
+	end
+	return fired
+end
+local function restorePromptDurations()
+	for p, dur in pairs(savedPromptDurations) do if p and p.Parent then pcall(function() p.HoldDuration = dur end) end end
+	savedPromptDurations = {}
+end
+local function runFastCollectCycle()
+	if not isAuthenticated or not state.fastCollect or fastCollectBusy or safeTpBusy or (os.clock() - lastFastCollectTime) < 0.24 then return end
+	fastCollectBusy = true
+	refreshWorldInteractablesCache(false)
+	local got = 0
+	pcall(function()
+		local _, hrp = getCharParts()
+		if not hrp then return end
+		local trashWords = { "trash", "garbage", "basura", "bag", "bolsa", "comunit", "recoger", "collect", "limpiar" }
+		local items = {}
+		for _, p in ipairs(cachedPrompts) do
+			if p.Parent and p.Enabled and hasKeywordBlob(p, trashWords) then
+				local pos = getInstancePos(p.Parent)
+				if pos and (pos - hrp.Position).Magnitude <= math.max((p.MaxActivationDistance or 12) + 8, 18) then
+					if savedPromptDurations[p] == nil then savedPromptDurations[p] = p.HoldDuration end
+					if p.HoldDuration > 0 then pcall(function() p.HoldDuration = 0 end) end
+					table.insert(items, { kind = "p", inst = p, dist = (pos - hrp.Position).Magnitude })
+				end
+			end
+		end
+		for _, c in ipairs(cachedClicks) do
+			if c.Parent and hasKeywordBlob(c, trashWords) then
+				local pos = getInstancePos(c.Parent)
+				if pos and (pos - hrp.Position).Magnitude <= math.max((c.MaxActivationDistance or 16) + 4, 18) then
+					table.insert(items, { kind = "c", inst = c, dist = (pos - hrp.Position).Magnitude })
+				end
+			end
+		end
+		table.sort(items, function(a, b) return a.dist < b.dist end)
+		for i = 1, math.min(#items, 4) do
+			local it = items[i]
+			if it.kind == "p" and triggerPromptInteraction(it.inst, true) then got += 1
+			elseif it.kind == "c" and typeof(fireclickdetector) == "function" then pcall(function() fireclickdetector(it.inst); got += 1 end) end
+		end
+		if got > 0 then totalCollectedCount += got; updateFastCollectStatus("Recolectando bolsas...")
+		else updateFastCollectStatus("Esperando bolsas cerca") end
+	end)
+	lastFastCollectTime = os.clock(); fastCollectBusy = false
+end
+
+local function executeSafeTeleport(targetPos, targetYaw)
+	local hum, hrp, char = getCharParts()
+	if not hum or not hrp or hum.Health <= 0 then updateWaypointStatus("Sin personaje"); return false end
+	safeTpBusy = true; safeTpCancelRequested = false
+	local destCf = CFrame.new(targetPos) * CFrame.Angles(0, (type(targetYaw) == "number") and targetYaw or 0, 0)
+	local ok = pcall(function()
+		hum.PlatformStand = false; hum:ChangeState(Enum.HumanoidStateType.Running)
+		if state.tpInstantClean then
+			hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = destCf; if char then char:PivotTo(destCf) end
+			hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+		else
+			local sPos = hrp.Position
+			for s = 1, 3 do
+				if safeTpCancelRequested then return end
+				hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero
+				hrp.CFrame = CFrame.new(sPos:Lerp(targetPos, s / 3)) * CFrame.Angles(0, (type(targetYaw) == "number") and targetYaw or 0, 0)
+			end
+		end
+		if hum and hum.Parent then hum.WalkSpeed = state.fastRun and state.fastRunSpeed or 16 end
+	end)
+	safeTpBusy = false
+	if safeTpCancelRequested then safeTpCancelRequested = false; updateWaypointStatus("TP cancelado"); return false end
+	if ok then
+		updateWaypointStatus("TP limpio completado (0 lag)")
+		if state.collectOnTp then state.fastCollect = true; lastFastCollectTime = 0; task.defer(runFastCollectCycle) end
+		return true
+	end
+	updateWaypointStatus("Reintenta TP"); return false
+end
+
+local function saveCurrentPositionWaypoint(customName)
+	if safeTpBusy then updateWaypointStatus("Espera..."); return false end
+	local _, hrp, char = getCharParts()
+	if not hrp then updateWaypointStatus("Sin personaje"); return false end
+	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances = char and { char } or {}
+	local hit = workspace:Raycast(hrp.Position + Vector3.new(0, 1, 0), Vector3.new(0, -100, 0), params)
+	local pos = hit and Vector3.new(hrp.Position.X, hit.Position.Y + 2.5, hrp.Position.Z) or hrp.Position
+	local look = hrp.CFrame.LookVector
+	local yaw = math.atan2(-look.X, -look.Z)
+	local trimmed = type(customName) == "string" and string.gsub(customName, "^%s*(.-)%s*$", "%1") or ""
+	local entry = {
+		name = trimmed ~= "" and trimmed or ("WP " .. tostring(math.min(#state.waypoints + 1, MAX_WAYPOINTS))),
+		x = math.floor(pos.X * 10 + 0.5) / 10, y = math.floor(pos.Y * 10 + 0.5) / 10, z = math.floor(pos.Z * 10 + 0.5) / 10, yaw = yaw,
+	}
+	if #state.waypoints >= MAX_WAYPOINTS then
+		local idx = math.clamp(state.selectedWaypointIndex or MAX_WAYPOINTS, 1, MAX_WAYPOINTS)
+		if trimmed == "" and state.waypoints[idx] then entry.name = state.waypoints[idx].name end
+		state.waypoints[idx] = entry; state.selectedWaypointIndex = idx
+	else
+		table.insert(state.waypoints, entry); state.selectedWaypointIndex = #state.waypoints
+	end
+	updateWaypointStatus("Guardado (" .. tostring(#state.waypoints) .. "/" .. tostring(MAX_WAYPOINTS) .. "): " .. entry.name)
+	return true
+end
+
+local function tpToSelectedWaypoint()
+	if #state.waypoints == 0 then updateWaypointStatus("Crea un waypoint primero"); return false end
+	local wp = state.waypoints[math.clamp(state.selectedWaypointIndex or 1, 1, #state.waypoints)]
+	return executeSafeTeleport(Vector3.new(wp.x, wp.y, wp.z), wp.yaw)
+end
+
+local function tpToTargetPlayer(plr)
+	local tRoot = plr and plr ~= player and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+	if not tRoot then updateWaypointStatus("Jugador sin posicion valida"); return false end
+	return executeSafeTeleport(tRoot.Position + Vector3.new(0, 1.5, 0), 0)
+end
+
+local function hookHumanoidHealthWatcher(char)
+	if not char then
+		if healthWatcherConn then healthWatcherConn:Disconnect(); healthWatcherConn = nil end
+		watchedHumanoidRef = nil; updateHealthMeter(); return
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+	if hum and hum:IsA("Humanoid") and hum ~= watchedHumanoidRef then
+		if healthWatcherConn then healthWatcherConn:Disconnect(); healthWatcherConn = nil end
+		watchedHumanoidRef = hum
+		healthWatcherConn = hum.HealthChanged:Connect(function(hp)
+			if isAuthenticated and state.godMode and hp < hum.MaxHealth then restoreFullHealth() else updateHealthMeter() end
+		end)
+	end
+	updateHealthMeter()
+end
+
+local function applyFastRunToCharacter()
+	local hum = getCharParts()
+	if hum then pcall(function() hum.WalkSpeed = state.fastRun and state.fastRunSpeed or 16 end) end
+	updateFastRunMeter()
+end
+
+local function getManualFlyVector(hum, activeCam)
+	local moveVec = Vector3.zero
+	local forwardVec = activeCam and activeCam.CFrame.LookVector or Vector3.new(0, 0, -1)
+	local rightVec = activeCam and activeCam.CFrame.RightVector or Vector3.new(1, 0, 0)
+
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveVec += forwardVec end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveVec -= forwardVec end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveVec += rightVec end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveVec -= rightVec end
+
+	if hum and hum.MoveDirection and hum.MoveDirection.Magnitude > 0.12 then
+		local md = hum.MoveDirection
+		local flatLook = Vector3.new(forwardVec.X, 0, forwardVec.Z)
+		local flatRight = Vector3.new(rightVec.X, 0, rightVec.Z)
+		if flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+			flatLook = flatLook.Unit
+			flatRight = flatRight.Unit
+			local fDot = md:Dot(flatLook)
+			local rDot = md:Dot(flatRight)
+			moveVec += (forwardVec * fDot) + (rightVec * rDot)
+		else
+			moveVec += md
+		end
+	end
+
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveVec += Vector3.new(0, 1, 0) end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then moveVec -= Vector3.new(0, 1, 0) end
+
+	if moveVec.Magnitude > 0.01 then
+		return moveVec.Unit
+	end
+	return Vector3.zero
+end
+
+local function applyFlyToCharacter(dt, activeCam)
+	local hum, hrp = getCharParts()
+	if not hum or not hrp then return end
+	if state.fly then
+		flyWasActive = true
+		pcall(function()
+			hum.PlatformStand = true
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			local dir = getManualFlyVector(hum, activeCam)
+			if dir.Magnitude > 0.01 then
+				local step = dir * state.flySpeed * math.max(dt or (1 / 60), 0)
+				local flat = Vector3.new(dir.X, 0, dir.Z)
+				if flat.Magnitude > 0.02 then
+					hrp.CFrame = CFrame.lookAt(hrp.Position + step, hrp.Position + step + flat.Unit)
+				else
+					hrp.CFrame = hrp.CFrame + step
+				end
+			end
+		end)
+	elseif flyWasActive then
+		flyWasActive = false
+		pcall(function()
+			hum.PlatformStand = false
+			hrp.AssemblyLinearVelocity = Vector3.zero
+		end)
+	end
+end
+
+local function applyNoclipToCharacter()
+	local _, _, char = getCharParts()
+	if not char then return end
+	if state.noclip then
+		noclipWasActive = true
+		for _, p in ipairs(char:GetDescendants()) do if p:IsA("BasePart") then p.CanCollide = false end end
+	elseif noclipWasActive then
+		noclipWasActive = false
+		for _, p in ipairs(char:GetDescendants()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.CanCollide = true end end
+	end
+end
+
+if player.Character then hookHumanoidHealthWatcher(player.Character) end
+player.CharacterAdded:Connect(function(newChar)
+	flyWasActive = false; watchedHumanoidRef = nil; emoteState.activeTrack = nil; emoteState.activeName = nil; hookHumanoidHealthWatcher(newChar)
+	task.defer(function()
+		if state.godMode then restoreFullHealth() end
+		if state.fastRun then applyFastRunToCharacter() end
+		if state.noclip then applyNoclipToCharacter() end
+	end)
+end)
+
+local function saveConfigToStorage()
+	local binds = {}; for k in pairs(DEFAULT_KEYBINDS) do binds[k] = state.keybinds[k] end
+	local wps = {}; for i = 1, math.min(#state.waypoints, MAX_WAYPOINTS) do local w = state.waypoints[i]; table.insert(wps, { name = w.name, x = w.x, y = w.y, z = w.z, yaw = w.yaw }) end
+	local payload = {
+		godMode = state.godMode,
+		fastCollect = state.fastCollect, collectOnTp = state.collectOnTp, tpInstantClean = state.tpInstantClean,
+		waypoints = wps, selectedWaypointIndex = state.selectedWaypointIndex,
+		fastRun = state.fastRun, fastRunSpeed = state.fastRunSpeed, fly = state.fly, flySpeed = state.flySpeed, noclip = state.noclip,
+		aimbot = state.aimbot, aimbotSmooth = state.aimbotSmooth,
+		silentAim = state.silentAim, magicBullets = state.magicBullets, triggerbot = state.triggerbot,
+		targetingMethod = state.targetingMethod, stickyAim = state.stickyAim, noDelay = state.noDelay,
+		hitsound = state.hitsound, fovEnabled = state.fovEnabled, showFov = state.showFov,
+		visibleCheck = state.visibleCheck, triggerDelayMs = state.triggerDelayMs, aimPart = state.aimPart,
+		fovRadius = state.fovRadius, fovColorIndex = state.fovColorIndex,
+		carSpeedBoost = state.carSpeedBoost, carSpeed = state.carSpeed, carReverseSpeed = state.carReverseSpeed, carFly = state.carFly, carFlySpeed = state.carFlySpeed,
+		skeletons = state.skeletons, skeletonColorIndex = state.skeletonColorIndex,
+		showNames = state.showNames, nameColorIndex = state.nameColorIndex, nameSize = state.nameSize,
+		streamerProof = state.streamerProof, autoLoadConfig = state.autoLoadConfig,
+		keybinds = binds,
+	}
+	memoryConfig = payload
+	if typeof(writefile) == "function" then
+		local ok = pcall(function() writefile(CONFIG_FILE, HttpService:JSONEncode(payload)) end)
+		return ok and "Archivo" or "Memoria"
+	end
+	return "Memoria"
+end
+
+local function loadConfigFromStorage()
+	local cfg = nil
+	if typeof(isfile) == "function" and typeof(readfile) == "function" then
+		pcall(function() if isfile(CONFIG_FILE) then cfg = HttpService:JSONDecode(readfile(CONFIG_FILE)) end end)
+	end
+	cfg = cfg or memoryConfig
+	if type(cfg) ~= "table" then return false end
+	for k, v in pairs(cfg) do
+		if k ~= "keybinds" and k ~= "waypoints" and state[k] ~= nil and type(v) == type(state[k]) then state[k] = v end
+	end
+	if type(cfg.waypoints) == "table" then
+		local t = {}
+		for _, w in ipairs(cfg.waypoints) do
+			if #t >= MAX_WAYPOINTS then break end
+			if type(w) == "table" and type(w.x) == "number" and type(w.y) == "number" and type(w.z) == "number" then
+				table.insert(t, { name = type(w.name) == "string" and w.name or ("WP " .. tostring(#t + 1)), x = w.x, y = w.y, z = w.z, yaw = type(w.yaw) == "number" and w.yaw or 0 })
+			end
+		end
+		state.waypoints = t
+		updateWaypointStatus("Listo · 0 lag (" .. tostring(#state.waypoints) .. "/" .. tostring(MAX_WAYPOINTS) .. ")")
+	end
+	if type(cfg.keybinds) == "table" then
+		for k, def in pairs(DEFAULT_KEYBINDS) do state.keybinds[k] = isValidBindName(cfg.keybinds[k]) and cfg.keybinds[k] or def end
+	end
+	if not state.fastCollect then restorePromptDurations() end
+	if state.godMode then restoreFullHealth() end
+	applyFastRunToCharacter(); applyNoclipToCharacter()
+	if applyEspVisuals then applyEspVisuals() end
+	if syncVisibility then syncVisibility() end
+	return true
+end
+
+-- UI principal
+local mainGui = Instance.new("ScreenGui")
+mainGui.Name = "ZZZMenuRedUI"; mainGui.ResetOnSpawn = false; mainGui.IgnoreGuiInset = true; mainGui.DisplayOrder = 999; mainGui.Enabled = false; mainGui.Parent = playerGui
+
+local mobileReopenBtn = Instance.new("TextButton", mainGui)
+mobileReopenBtn.Size = UDim2.fromOffset(108, 34); mobileReopenBtn.Position = UDim2.fromOffset(14, 72)
+mobileReopenBtn.BackgroundColor3 = COLORS.CardBg; mobileReopenBtn.TextColor3 = COLORS.TextMain
+mobileReopenBtn.Text = "Abrir Menu"; mobileReopenBtn.TextSize = 11; mobileReopenBtn.Font = Enum.Font.GothamBold
+mobileReopenBtn.BorderSizePixel = 0; mobileReopenBtn.Visible = false; mobileReopenBtn.ZIndex = 30
+Instance.new("UICorner", mobileReopenBtn).CornerRadius = UDim.new(0, 7)
+Instance.new("UIStroke", mobileReopenBtn).Color = COLORS.AccentRed
+makeDraggable(mobileReopenBtn)
+
+local menuFrame = Instance.new("Frame", mainGui)
+menuFrame.Size = UDim2.new(0.88, 0, 0.84, 0)
+local sizeClamp = Instance.new("UISizeConstraint", menuFrame)
+sizeClamp.MinSize = Vector2.new(330, 260)
+sizeClamp.MaxSize = Vector2.new(700, 468)
+menuFrame.Position = UDim2.fromScale(0.5, 0.5); menuFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+menuFrame.BackgroundColor3 = COLORS.MainBg; menuFrame.BorderSizePixel = 0; menuFrame.ClipsDescendants = true
+Instance.new("UICorner", menuFrame).CornerRadius = UDim.new(0, 8)
+Instance.new("UIStroke", menuFrame).Color = COLORS.Border
+
+attachSparkles(menuFrame, 24, 1)
+
+local sidebarWidth = 152
+local sidebar = Instance.new("Frame", menuFrame)
+sidebar.Size = UDim2.new(0, sidebarWidth, 1, 0); sidebar.BackgroundColor3 = COLORS.SidebarBg; sidebar.BackgroundTransparency = 0.25; sidebar.BorderSizePixel = 0; sidebar.ZIndex = 3
+local sideLine = Instance.new("Frame", sidebar)
+sideLine.Size = UDim2.new(0, 1, 1, 0); sideLine.Position = UDim2.new(1, -1, 0, 0); sideLine.BackgroundColor3 = COLORS.Border; sideLine.BorderSizePixel = 0; sideLine.ZIndex = 3
+
+local logoBox = Instance.new("Frame", sidebar)
+logoBox.Size = UDim2.new(1, 0, 0, 44); logoBox.BackgroundTransparency = 1; logoBox.ZIndex = 4
+local cornerAvatarFrame = Instance.new("Frame", logoBox)
+cornerAvatarFrame.Size = UDim2.fromOffset(24, 24); cornerAvatarFrame.Position = UDim2.fromOffset(8, 10)
+cornerAvatarFrame.BackgroundColor3 = COLORS.ControlBg; cornerAvatarFrame.BorderSizePixel = 0; cornerAvatarFrame.ZIndex = 4
+Instance.new("UICorner", cornerAvatarFrame).CornerRadius = UDim.new(1, 0)
+Instance.new("UIStroke", cornerAvatarFrame).Color = COLORS.AccentRed
+local cornerAvatarImg = Instance.new("ImageLabel", cornerAvatarFrame)
+cornerAvatarImg.Size = UDim2.fromScale(1, 1); cornerAvatarImg.BackgroundTransparency = 1; cornerAvatarImg.ZIndex = 4
+Instance.new("UICorner", cornerAvatarImg).CornerRadius = UDim.new(1, 0)
+loadRobloxUsernameThumbnail(CORNER_AVATAR_USERNAME, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150, cornerAvatarImg)
+
+local logoRed = Instance.new("TextLabel", logoBox)
+logoRed.Size = UDim2.new(0, 46, 1, 0); logoRed.Position = UDim2.fromOffset(36, 0); logoRed.BackgroundTransparency = 1; logoRed.Text = "ZZZ"; logoRed.TextColor3 = COLORS.AccentRed; logoRed.TextSize = 16; logoRed.Font = Enum.Font.GothamBlack; logoRed.TextXAlignment = Enum.TextXAlignment.Left; logoRed.ZIndex = 4
+local logoWhite = Instance.new("TextLabel", logoBox)
+logoWhite.Size = UDim2.new(0, 64, 1, 0); logoWhite.Position = UDim2.fromOffset(72, 0); logoWhite.BackgroundTransparency = 1; logoWhite.Text = "MENU"; logoWhite.TextColor3 = COLORS.TextMain; logoWhite.TextSize = 16; logoWhite.Font = Enum.Font.GothamBlack; logoWhite.TextXAlignment = Enum.TextXAlignment.Left; logoWhite.ZIndex = 4
+
+local sideProfileCard = Instance.new("Frame", sidebar)
+sideProfileCard.Size = UDim2.new(1, -16, 0, 86); sideProfileCard.Position = UDim2.fromOffset(8, 44)
+sideProfileCard.BackgroundColor3 = COLORS.CardBg; sideProfileCard.BackgroundTransparency = 0.2; sideProfileCard.BorderSizePixel = 0; sideProfileCard.ZIndex = 4
+Instance.new("UICorner", sideProfileCard).CornerRadius = UDim.new(0, 6)
+Instance.new("UIStroke", sideProfileCard).Color = COLORS.Border
+
+local sideCardAvatarRing = Instance.new("Frame", sideProfileCard)
+sideCardAvatarRing.Size = UDim2.fromOffset(42, 42); sideCardAvatarRing.Position = UDim2.new(0.5, -21, 0, 6)
+sideCardAvatarRing.BackgroundColor3 = COLORS.ControlBg; sideCardAvatarRing.BorderSizePixel = 0; sideCardAvatarRing.ZIndex = 5
+Instance.new("UICorner", sideCardAvatarRing).CornerRadius = UDim.new(1, 0)
+Instance.new("UIStroke", sideCardAvatarRing).Color = COLORS.AccentRed
+local sideCardAvatarImg = Instance.new("ImageLabel", sideCardAvatarRing)
+sideCardAvatarImg.Size = UDim2.fromScale(1, 1); sideCardAvatarImg.BackgroundTransparency = 1; sideCardAvatarImg.ZIndex = 5
+Instance.new("UICorner", sideCardAvatarImg).CornerRadius = UDim.new(1, 0)
+
+local sideCardNameLbl = Instance.new("TextLabel", sideProfileCard)
+sideCardNameLbl.Size = UDim2.new(1, -8, 0, 15); sideCardNameLbl.Position = UDim2.fromOffset(4, 50)
+sideCardNameLbl.BackgroundTransparency = 1; sideCardNameLbl.Text = player.DisplayName
+sideCardNameLbl.TextColor3 = COLORS.TextMain; sideCardNameLbl.TextSize = 11; sideCardNameLbl.Font = Enum.Font.GothamBold; sideCardNameLbl.ZIndex = 5
+
+local sideCardStatusLbl = Instance.new("TextLabel", sideProfileCard)
+sideCardStatusLbl.Size = UDim2.new(1, -8, 0, 13); sideCardStatusLbl.Position = UDim2.fromOffset(4, 65)
+sideCardStatusLbl.BackgroundTransparency = 1; sideCardStatusLbl.Text = "Online"
+sideCardStatusLbl.TextColor3 = COLORS.Success; sideCardStatusLbl.TextSize = 10; sideCardStatusLbl.Font = Enum.Font.GothamMedium; sideCardStatusLbl.ZIndex = 5
+
+local footerProfile = Instance.new("Frame", sidebar)
+footerProfile.Size = UDim2.new(1, -12, 0, 40); footerProfile.Position = UDim2.new(0, 6, 1, -44); footerProfile.BackgroundTransparency = 1; footerProfile.ZIndex = 4
+local avatarFrame = Instance.new("Frame", footerProfile)
+avatarFrame.Size = UDim2.fromOffset(28, 28); avatarFrame.Position = UDim2.fromOffset(2, 6); avatarFrame.BackgroundColor3 = COLORS.ControlBg; avatarFrame.BorderSizePixel = 0; avatarFrame.ZIndex = 4
+Instance.new("UICorner", avatarFrame).CornerRadius = UDim.new(1, 0)
+local avatarImg = Instance.new("ImageLabel", avatarFrame); avatarImg.Size = UDim2.fromScale(1, 1); avatarImg.BackgroundTransparency = 1; avatarImg.ZIndex = 4
+Instance.new("UICorner", avatarImg).CornerRadius = UDim.new(1, 0)
+local profileNameLbl = Instance.new("TextLabel", footerProfile)
+profileNameLbl.Size = UDim2.new(1, -36, 0, 15); profileNameLbl.Position = UDim2.fromOffset(34, 4); profileNameLbl.BackgroundTransparency = 1; profileNameLbl.Text = player.Name; profileNameLbl.TextColor3 = COLORS.TextMain; profileNameLbl.TextSize = 10; profileNameLbl.Font = Enum.Font.GothamBold; profileNameLbl.TextXAlignment = Enum.TextXAlignment.Left; profileNameLbl.ZIndex = 4
+local profileRoleLbl = Instance.new("TextLabel", footerProfile)
+profileRoleLbl.Size = UDim2.new(1, -36, 0, 13); profileRoleLbl.Position = UDim2.fromOffset(34, 19); profileRoleLbl.BackgroundTransparency = 1; profileRoleLbl.Text = "Client"; profileRoleLbl.TextColor3 = COLORS.AccentRed; profileRoleLbl.TextSize = 10; profileRoleLbl.Font = Enum.Font.GothamMedium; profileRoleLbl.TextXAlignment = Enum.TextXAlignment.Left; profileRoleLbl.ZIndex = 4
+
+task.spawn(function()
+	local ok, thumb = pcall(function() return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150) end)
+	if ok and thumb then
+		if avatarImg.Parent then avatarImg.Image = thumb end
+		if sideCardAvatarImg.Parent then sideCardAvatarImg.Image = thumb end
+	end
+end)
+
+local topbar = Instance.new("Frame", menuFrame)
+topbar.Size = UDim2.new(1, -sidebarWidth, 0, 38); topbar.Position = UDim2.fromOffset(sidebarWidth, 0); topbar.BackgroundColor3 = COLORS.TopbarBg; topbar.BackgroundTransparency = 0.25; topbar.BorderSizePixel = 0; topbar.ZIndex = 3
+local topTitleLbl = Instance.new("TextLabel", topbar)
+topTitleLbl.Size = UDim2.new(1, -124, 1, 0); topTitleLbl.Position = UDim2.fromOffset(10, 0); topTitleLbl.BackgroundTransparency = 1; topTitleLbl.Text = "Player"; topTitleLbl.TextColor3 = COLORS.TextMain; topTitleLbl.TextSize = 11; topTitleLbl.Font = Enum.Font.GothamBold; topTitleLbl.TextXAlignment = Enum.TextXAlignment.Left; topTitleLbl.ZIndex = 4
+
+local playersCountBadge = Instance.new("TextLabel", topbar)
+playersCountBadge.Size = UDim2.fromOffset(82, 24); playersCountBadge.Position = UDim2.new(1, -116, 0.5, -12)
+playersCountBadge.BackgroundColor3 = COLORS.CardBg; playersCountBadge.TextColor3 = COLORS.TextMain; playersCountBadge.Text = "Players: " .. tostring(#Players:GetPlayers())
+playersCountBadge.TextSize = 10; playersCountBadge.Font = Enum.Font.GothamBold; playersCountBadge.BorderSizePixel = 0; playersCountBadge.ZIndex = 4
+Instance.new("UICorner", playersCountBadge).CornerRadius = UDim.new(0, 5)
+Instance.new("UIStroke", playersCountBadge).Color = COLORS.Border
+
+local closeMenuBtn = Instance.new("TextButton", topbar)
+closeMenuBtn.Size = UDim2.fromOffset(26, 26); closeMenuBtn.Position = UDim2.new(1, -30, 0.5, -13)
+closeMenuBtn.BackgroundColor3 = COLORS.AccentDark; closeMenuBtn.TextColor3 = COLORS.TextMain
+closeMenuBtn.Text = "X"; closeMenuBtn.TextSize = 12; closeMenuBtn.Font = Enum.Font.GothamBold; closeMenuBtn.BorderSizePixel = 0; closeMenuBtn.ZIndex = 4
+Instance.new("UICorner", closeMenuBtn).CornerRadius = UDim.new(0, 5)
+Instance.new("UIStroke", closeMenuBtn).Color = COLORS.AccentRed
+
+closeMenuBtn.MouseButton1Click:Connect(function()
+	uiHiddenByClose = true
+	syncVisibility()
+end)
+
+mobileReopenBtn.MouseButton1Click:Connect(function()
+	uiHiddenByClose = false
+	syncVisibility()
+end)
+
+makeDraggable(menuFrame, logoBox); makeDraggable(menuFrame, topbar)
+
+local bodyContainer = Instance.new("Frame", menuFrame)
+bodyContainer.Size = UDim2.new(1, -sidebarWidth, 1, -38); bodyContainer.Position = UDim2.fromOffset(sidebarWidth, 38); bodyContainer.BackgroundTransparency = 1; bodyContainer.ZIndex = 3
+
+local leftCol = Instance.new("ScrollingFrame", bodyContainer)
+leftCol.Size = UDim2.new(0.5, -12, 1, -16); leftCol.Position = UDim2.fromOffset(8, 8); leftCol.BackgroundTransparency = 1; leftCol.BorderSizePixel = 0; leftCol.ScrollBarThickness = 2; leftCol.AutomaticCanvasSize = Enum.AutomaticSize.Y; leftCol.CanvasSize = UDim2.new(0, 0, 0, 0); leftCol.ZIndex = 4
+Instance.new("UIListLayout", leftCol).Padding = UDim.new(0, 8)
+
+local rightCol = Instance.new("ScrollingFrame", bodyContainer)
+rightCol.Size = UDim2.new(0.5, -12, 1, -16); rightCol.Position = UDim2.new(0.5, 4, 0, 8); rightCol.BackgroundTransparency = 1; rightCol.BorderSizePixel = 0; rightCol.ScrollBarThickness = 2; rightCol.AutomaticCanvasSize = Enum.AutomaticSize.Y; rightCol.CanvasSize = UDim2.new(0, 0, 0, 0); rightCol.ZIndex = 4
+Instance.new("UIListLayout", rightCol).Padding = UDim.new(0, 8)
+
+-- Controles UI + Muneco Noob clasico + Selector de color
+local createSectionCard, addButton, addToggle, addSlider, addKeybindRow, addNoobBodypartDoll, addColorSelector
+do
+	local function clearColumns()
+		uiHooks = {}
+		listeningBindAction, listeningBindButton = nil, nil
+		for _, c in ipairs(leftCol:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+		for _, c in ipairs(rightCol:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+	end
+	rawset(getfenv(), "clearColumns", clearColumns)
+
+	createSectionCard = function(parentCol, titleText, iconText)
+		local card = Instance.new("Frame", parentCol)
+		card.Size = UDim2.new(1, 0, 0, 38); card.AutomaticSize = Enum.AutomaticSize.Y; card.BackgroundColor3 = COLORS.CardBg; card.BackgroundTransparency = 0.18; card.BorderSizePixel = 0; card.ZIndex = 4
+		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
+		Instance.new("UIStroke", card).Color = COLORS.Border
+		local header = Instance.new("Frame", card)
+		header.Size = UDim2.new(1, 0, 0, 30); header.BackgroundColor3 = COLORS.CardHeader; header.BorderSizePixel = 0; header.ZIndex = 5
+		Instance.new("UICorner", header).CornerRadius = UDim.new(0, 6)
+		local lbl = Instance.new("TextLabel", header)
+		lbl.Size = UDim2.new(1, -16, 1, 0); lbl.Position = UDim2.fromOffset(10, 0); lbl.BackgroundTransparency = 1
+		lbl.Text = (iconText and iconText ~= "" and (iconText .. "  ") or "") .. titleText; lbl.TextColor3 = COLORS.TextMain; lbl.TextSize = 11; lbl.Font = Enum.Font.GothamBold; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.ZIndex = 6
+		local inner = Instance.new("Frame", card)
+		inner.Size = UDim2.new(1, -14, 0, 0); inner.Position = UDim2.fromOffset(7, 35); inner.AutomaticSize = Enum.AutomaticSize.Y; inner.BackgroundTransparency = 1; inner.ZIndex = 5
+		Instance.new("UIListLayout", inner).Padding = UDim.new(0, 6)
+		Instance.new("UIPadding", inner).PaddingBottom = UDim.new(0, 8)
+		return inner
+	end
+
+	addButton = function(parent, text, onClick)
+		local btn = Instance.new("TextButton", parent)
+		btn.Size = UDim2.new(1, 0, 0, 30); btn.BackgroundColor3 = COLORS.ControlBg; btn.TextColor3 = COLORS.TextMuted
+		btn.Text = text; btn.TextSize = 11; btn.Font = Enum.Font.GothamMedium; btn.BorderSizePixel = 0; btn.AutoButtonColor = false; btn.ZIndex = 6
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+		btn.MouseEnter:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = COLORS.CardHeader, TextColor3 = COLORS.TextMain }):Play() end)
+		btn.MouseLeave:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = COLORS.ControlBg, TextColor3 = COLORS.TextMuted }):Play() end)
+		btn.MouseButton1Click:Connect(function() onClick(btn) end)
+		return btn
+	end
+
+	addToggle = function(parent, labelText, initial, onChange)
+		local row = Instance.new("TextButton", parent); row.Size = UDim2.new(1, 0, 0, 30); row.BackgroundColor3 = COLORS.InputBg; row.Text = ""; row.BorderSizePixel = 0; row.AutoButtonColor = false; row.ZIndex = 6
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 5)
+		Instance.new("UIStroke", row).Color = COLORS.Border
+		local lbl = Instance.new("TextLabel", row); lbl.Size = UDim2.new(1, -46, 1, 0); lbl.Position = UDim2.fromOffset(8, 0); lbl.BackgroundTransparency = 1
+		lbl.Text = labelText; lbl.TextColor3 = initial and COLORS.TextMain or COLORS.TextMuted; lbl.TextSize = 10; lbl.Font = Enum.Font.GothamMedium; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.ZIndex = 7
+		local pill = Instance.new("Frame", row); pill.Size = UDim2.fromOffset(30, 16); pill.Position = UDim2.new(1, -38, 0.5, -8); pill.BackgroundColor3 = initial and COLORS.AccentRed or COLORS.ControlBg; pill.BorderSizePixel = 0; pill.ZIndex = 7
+		Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+		local knob = Instance.new("Frame", pill); knob.Size = UDim2.fromOffset(12, 12); knob.Position = initial and UDim2.new(1, -14, 0.5, -6) or UDim2.fromOffset(2, 2); knob.BackgroundColor3 = COLORS.TextMain; knob.BorderSizePixel = 0; knob.ZIndex = 8
+		Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+		local cur = initial
+		row.MouseButton1Click:Connect(function()
+			cur = not cur
+			pill.BackgroundColor3 = cur and COLORS.AccentRed or COLORS.ControlBg
+			knob.Position = cur and UDim2.new(1, -14, 0.5, -6) or UDim2.fromOffset(2, 2)
+			lbl.TextColor3 = cur and COLORS.TextMain or COLORS.TextMuted
+			onChange(cur)
+		end)
+	end
+
+	addSlider = function(parent, labelText, minV, maxV, defV, suffix, onChange)
+		local holder = Instance.new("Frame", parent); holder.Size = UDim2.new(1, 0, 0, 40); holder.BackgroundTransparency = 1; holder.ZIndex = 6
+		local title = Instance.new("TextLabel", holder); title.Size = UDim2.new(0.62, 0, 0, 16); title.Position = UDim2.fromOffset(2, 0); title.BackgroundTransparency = 1
+		title.Text = labelText; title.TextColor3 = COLORS.TextMuted; title.TextSize = 11; title.Font = Enum.Font.GothamMedium; title.TextXAlignment = Enum.TextXAlignment.Left; title.ZIndex = 7
+		local function fmt(v) return suffix and (tostring(v) .. suffix) or tostring(v) end
+		local valLbl = Instance.new("TextLabel", holder); valLbl.Size = UDim2.new(0.38, -2, 0, 16); valLbl.Position = UDim2.new(0.62, 0, 0, 0); valLbl.BackgroundTransparency = 1
+		valLbl.Text = fmt(defV); valLbl.TextColor3 = COLORS.TextMain; valLbl.TextSize = 11; valLbl.Font = Enum.Font.GothamBold; valLbl.TextXAlignment = Enum.TextXAlignment.Right; valLbl.ZIndex = 7
+		local hit = Instance.new("TextButton", holder); hit.Size = UDim2.new(1, 0, 0, 22); hit.Position = UDim2.fromOffset(0, 17); hit.BackgroundTransparency = 1; hit.Text = ""; hit.ZIndex = 7
+		local track = Instance.new("Frame", hit); track.Size = UDim2.new(1, -4, 0, 6); track.Position = UDim2.fromOffset(2, 8); track.BackgroundColor3 = COLORS.ControlBg; track.BorderSizePixel = 0; track.ZIndex = 7
+		Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+		local a0 = math.clamp((defV - minV) / math.max(maxV - minV, 1), 0, 1)
+		local fill = Instance.new("Frame", track); fill.Size = UDim2.new(a0, 0, 1, 0); fill.BackgroundColor3 = COLORS.AccentRed; fill.BorderSizePixel = 0; fill.ZIndex = 8
+		Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+		local knob = Instance.new("Frame", track); knob.Size = UDim2.fromOffset(14, 14); knob.Position = UDim2.new(a0, -7, 0.5, -7); knob.BackgroundColor3 = COLORS.TextMain; knob.BorderSizePixel = 0; knob.ZIndex = 9
+		Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+		local function applyV(nv)
+			local sn = math.floor(math.clamp(nv, minV, maxV) + 0.5)
+			local rel = (sn - minV) / math.max(maxV - minV, 1)
+			fill.Size = UDim2.new(rel, 0, 1, 0); knob.Position = UDim2.new(rel, -7, 0.5, -7); valLbl.Text = fmt(sn); onChange(sn)
+		end
+		local sliding = false
+		hit.InputBegan:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+				sliding = true; applyV(minV + (maxV - minV) * math.clamp((inp.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1))
+			end
+		end)
+		UserInputService.InputChanged:Connect(function(inp)
+			if sliding and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+				applyV(minV + (maxV - minV) * math.clamp((inp.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1))
+			end
+		end)
+		UserInputService.InputEnded:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then sliding = false end
+		end)
+	end
+
+	addKeybindRow = function(parent, actLabel, bindKey)
+		local row = Instance.new("Frame", parent); row.Size = UDim2.new(1, 0, 0, 28); row.BackgroundTransparency = 1; row.ZIndex = 6
+		local lbl = Instance.new("TextLabel", row); lbl.Size = UDim2.new(0.56, -4, 1, 0); lbl.Position = UDim2.fromOffset(2, 0); lbl.BackgroundTransparency = 1
+		lbl.Text = actLabel; lbl.TextColor3 = COLORS.TextMuted; lbl.TextSize = 11; lbl.Font = Enum.Font.GothamMedium; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.ZIndex = 7
+		local btn = Instance.new("TextButton", row); btn.Size = UDim2.new(0.44, -2, 1, 0); btn.Position = UDim2.new(0.56, 0, 0, 0); btn.BackgroundColor3 = COLORS.ControlBg; btn.TextColor3 = COLORS.TextMain
+		btn.Text = formatBindLabel(state.keybinds[bindKey]); btn.TextSize = 10; btn.Font = Enum.Font.GothamBold; btn.BorderSizePixel = 0; btn.ZIndex = 7
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+		Instance.new("UIStroke", btn).Color = COLORS.Border
+		btn.MouseButton1Click:Connect(function()
+			listeningBindAction = bindKey; listeningBindButton = btn; btn:SetAttribute("BindKeyName", bindKey)
+			btn.Text = "Pulsa tecla..."; btn.TextColor3 = COLORS.AccentRed
+		end)
+	end
+
+	addColorSelector = function(parent, labelText, currentIndex, onSelect)
+		local idx = math.clamp(tonumber(currentIndex) or 1, 1, #COLOR_PALETTE)
+		local row = Instance.new("Frame", parent)
+		row.Size = UDim2.new(1, 0, 0, 30); row.BackgroundColor3 = COLORS.InputBg; row.BorderSizePixel = 0; row.ZIndex = 6
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 5)
+		Instance.new("UIStroke", row).Color = COLORS.Border
+
+		local lbl = Instance.new("TextLabel", row)
+		lbl.Size = UDim2.new(0.52, -6, 1, 0); lbl.Position = UDim2.fromOffset(8, 0); lbl.BackgroundTransparency = 1
+		lbl.Text = labelText; lbl.TextColor3 = COLORS.TextMuted; lbl.TextSize = 10; lbl.Font = Enum.Font.GothamMedium; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.ZIndex = 7
+
+		local pickBtn = Instance.new("TextButton", row)
+		pickBtn.Size = UDim2.new(0.46, -6, 0, 22); pickBtn.Position = UDim2.new(0.54, 0, 0.5, -11)
+		pickBtn.BackgroundColor3 = COLORS.ControlBg; pickBtn.Text = ""; pickBtn.BorderSizePixel = 0; pickBtn.AutoButtonColor = false; pickBtn.ZIndex = 7
+		Instance.new("UICorner", pickBtn).CornerRadius = UDim.new(0, 4)
+		Instance.new("UIStroke", pickBtn).Color = COLORS.Border
+
+		local swatch = Instance.new("Frame", pickBtn)
+		swatch.Size = UDim2.fromOffset(12, 12); swatch.Position = UDim2.fromOffset(6, 5)
+		swatch.BackgroundColor3 = getPaletteEntry(idx).color; swatch.BorderSizePixel = 0; swatch.ZIndex = 8
+		Instance.new("UICorner", swatch).CornerRadius = UDim.new(1, 0)
+
+		local nameLbl = Instance.new("TextLabel", pickBtn)
+		nameLbl.Size = UDim2.new(1, -24, 1, 0); nameLbl.Position = UDim2.fromOffset(22, 0); nameLbl.BackgroundTransparency = 1
+		nameLbl.Text = getPaletteEntry(idx).name; nameLbl.TextColor3 = COLORS.TextMain; nameLbl.TextSize = 10; nameLbl.Font = Enum.Font.GothamBold; nameLbl.TextXAlignment = Enum.TextXAlignment.Left; nameLbl.ZIndex = 8
+
+		local function applyIdx(newIdx)
+			idx = ((newIdx - 1) % #COLOR_PALETTE) + 1
+			local entry = getPaletteEntry(idx)
+			swatch.BackgroundColor3 = entry.color
+			nameLbl.Text = entry.name
+			onSelect(idx, entry)
+		end
+
+		pickBtn.MouseButton1Click:Connect(function()
+			applyIdx(idx + 1)
+		end)
+	end
+
+	addNoobBodypartDoll = function(parent, currentZone, onSelect)
+		local holder = Instance.new("Frame", parent)
+		holder.Size = UDim2.new(1, 0, 0, 158); holder.BackgroundColor3 = Color3.fromRGB(0, 0, 0); holder.BorderSizePixel = 0; holder.ZIndex = 6
+		Instance.new("UICorner", holder).CornerRadius = UDim.new(0, 6)
+		Instance.new("UIStroke", holder).Color = COLORS.Border
+
+		local topLbl = Instance.new("TextLabel", holder)
+		topLbl.Size = UDim2.new(1, -12, 0, 18); topLbl.Position = UDim2.fromOffset(6, 4); topLbl.BackgroundTransparency = 1
+		topLbl.Text = "Target: " .. getHitboxZoneEntry(currentZone).label; topLbl.TextColor3 = COLORS.TextMain; topLbl.TextSize = 11; topLbl.Font = Enum.Font.GothamBold; topLbl.TextXAlignment = Enum.TextXAlignment.Left; topLbl.ZIndex = 7
+
+		local canvas = Instance.new("Frame", holder)
+		canvas.Size = UDim2.fromOffset(108, 128); canvas.Position = UDim2.new(0.5, -54, 0, 24); canvas.BackgroundTransparency = 1; canvas.ZIndex = 7
+
+		local buttons = {}
+		local function setZone(zKey)
+			topLbl.Text = "Target: " .. getHitboxZoneEntry(zKey).label
+			for k, b in pairs(buttons) do
+				local st = b:FindFirstChildOfClass("UIStroke")
+				if st then
+					st.Color = (k == zKey) and COLORS.AccentRed or Color3.fromRGB(16, 16, 20)
+					st.Thickness = (k == zKey) and 2.5 or 1
+				end
+			end
+			onSelect(zKey)
+		end
+
+		local function makePart(zKey, pos, sz, rad, txt, txtCol)
+			local info = getHitboxZoneEntry(zKey)
+			local b = Instance.new("TextButton", canvas)
+			b.Position, b.Size = pos, sz; b.BackgroundColor3 = info.fill; b.Text = txt or ""; b.TextColor3 = txtCol or Color3.fromRGB(18, 18, 22)
+			b.TextSize = 8; b.Font = Enum.Font.GothamBold; b.BorderSizePixel = 0; b.AutoButtonColor = false; b.ZIndex = 8
+			Instance.new("UICorner", b).CornerRadius = UDim.new(0, rad or 2)
+			local st = Instance.new("UIStroke", b)
+			st.Color = (zKey == currentZone) and COLORS.AccentRed or Color3.fromRGB(16, 16, 20)
+			st.Thickness = (zKey == currentZone) and 2.5 or 1
+			buttons[zKey] = b
+			b.MouseButton1Click:Connect(function() setZone(zKey) end)
+			return b
+		end
+
+		local head = makePart("Head", UDim2.fromOffset(38, 2), UDim2.fromOffset(32, 32), 7, "")
+		local eyeL = Instance.new("Frame", head); eyeL.Size = UDim2.fromOffset(3, 6); eyeL.Position = UDim2.fromOffset(10, 8); eyeL.BackgroundColor3 = Color3.fromRGB(20, 20, 24); eyeL.BorderSizePixel = 0; eyeL.ZIndex = 9; Instance.new("UICorner", eyeL).CornerRadius = UDim.new(1, 0)
+		local eyeR = Instance.new("Frame", head); eyeR.Size = UDim2.fromOffset(3, 6); eyeR.Position = UDim2.fromOffset(19, 8); eyeR.BackgroundColor3 = Color3.fromRGB(20, 20, 24); eyeR.BorderSizePixel = 0; eyeR.ZIndex = 9; Instance.new("UICorner", eyeR).CornerRadius = UDim.new(1, 0)
+		local smile = Instance.new("Frame", head); smile.Size = UDim2.fromOffset(14, 4); smile.Position = UDim2.fromOffset(9, 21); smile.BackgroundColor3 = Color3.fromRGB(20, 20, 24); smile.BorderSizePixel = 0; smile.ZIndex = 9; Instance.new("UICorner", smile).CornerRadius = UDim.new(1, 0)
+
+		makePart("Torso", UDim2.fromOffset(32, 36), UDim2.fromOffset(44, 44), 2, "TORSO", Color3.fromRGB(240, 244, 250))
+		makePart("LeftArm", UDim2.fromOffset(10, 36), UDim2.fromOffset(20, 44), 2, "L", Color3.fromRGB(24, 24, 28))
+		makePart("RightArm", UDim2.fromOffset(78, 36), UDim2.fromOffset(20, 44), 2, "R", Color3.fromRGB(24, 24, 28))
+		makePart("LeftLeg", UDim2.fromOffset(32, 82), UDim2.fromOffset(21, 42), 2, "L", Color3.fromRGB(24, 24, 28))
+		makePart("RightLeg", UDim2.fromOffset(55, 82), UDim2.fromOffset(21, 42), 2, "R", Color3.fromRGB(24, 24, 28))
+	end
+end
+
+-- Modulos de pestanas
+local buildTabSection
+do
+	local function buildEmotesCard(col)
+		local c = createSectionCard(col, "Roblox Emotes", "")
+
+		local grid = Instance.new("Frame", c)
+		grid.Size = UDim2.new(1, 0, 0, 256)
+		grid.BackgroundTransparency = 1
+		grid.ZIndex = 6
+		local layout = Instance.new("UIGridLayout", grid)
+		layout.CellSize = UDim2.new(0.5, -3, 0, 28)
+		layout.CellPadding = UDim2.fromOffset(6, 4)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+		for idx, em in ipairs(EMOTE_PRESETS) do
+			local b = Instance.new("TextButton", grid)
+			b.LayoutOrder = idx
+			b.BackgroundColor3 = COLORS.ControlBg
+			b.TextColor3 = COLORS.TextMain
+			b.Text = em.name
+			b.TextSize = 10
+			b.Font = Enum.Font.GothamBold
+			b.BorderSizePixel = 0
+			b.AutoButtonColor = false
+			b.ZIndex = 7
+			Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+			b.MouseButton1Click:Connect(function()
+				playRobloxEmote(em.id, em.name, em.looped)
+			end)
+		end
+
+		local idBox = Instance.new("TextBox", c)
+		idBox.Size = UDim2.new(1, 0, 0, 26)
+		idBox.BackgroundColor3 = COLORS.InputBg
+		idBox.TextColor3 = COLORS.TextMain
+		idBox.PlaceholderText = "Emote / Anim ID (ej: 507771019)"
+		idBox.PlaceholderColor3 = COLORS.TextDim
+		idBox.Text = emoteState.customId
+		idBox.TextSize = 10
+		idBox.Font = Enum.Font.GothamMedium
+		idBox.ClearTextOnFocus = false
+		idBox.BorderSizePixel = 0
+		idBox.ZIndex = 6
+		Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 4)
+		Instance.new("UIStroke", idBox).Color = COLORS.Border
+		idBox:GetPropertyChangedSignal("Text"):Connect(function() emoteState.customId = idBox.Text end)
+
+		addButton(c, "Reproducir Emote ID", function()
+			playRobloxEmote(idBox.Text, "ID " .. tostring(idBox.Text), true)
+		end)
+		addButton(c, "Detener Emote", function()
+			stopCurrentEmote()
+		end)
+
+		local stLbl = Instance.new("TextLabel", c)
+		stLbl.Size = UDim2.new(1, 0, 0, 22)
+		stLbl.BackgroundColor3 = COLORS.InputBg
+		stLbl.TextColor3 = COLORS.TextMuted
+		stLbl.Text = emoteState.activeName and ("Reproduciendo: " .. emoteState.activeName) or "Selecciona o pega un Emote ID"
+		stLbl.TextSize = 10
+		stLbl.Font = Enum.Font.GothamMedium
+		stLbl.TextXAlignment = Enum.TextXAlignment.Left
+		stLbl.BorderSizePixel = 0
+		stLbl.ZIndex = 6
+		Instance.new("UICorner", stLbl).CornerRadius = UDim.new(0, 4)
+		uiHooks.emoteStatus = function(msg)
+			if stLbl.Parent then stLbl.Text = tostring(msg) end
+		end
+	end
+
+	local function buildMusicCard(col)
+		local c = createSectionCard(col, "Playlist - Anuel & Hades66", "")
+		local nowLbl = Instance.new("TextLabel", c); nowLbl.Size = UDim2.new(1, 0, 0, 22); nowLbl.BackgroundColor3 = COLORS.InputBg; nowLbl.TextColor3 = COLORS.TextMain; nowLbl.Text = musicState.status; nowLbl.TextSize = 10; nowLbl.Font = Enum.Font.GothamBold; nowLbl.TextXAlignment = Enum.TextXAlignment.Left; nowLbl.BorderSizePixel = 0; nowLbl.ZIndex = 6
+		Instance.new("UICorner", nowLbl).CornerRadius = UDim.new(0, 4)
+
+		local idBox = Instance.new("TextBox", c); idBox.Size = UDim2.new(1, 0, 0, 26); idBox.BackgroundColor3 = COLORS.InputBg; idBox.TextColor3 = COLORS.TextMain; idBox.PlaceholderText = "ID de audio Roblox (ej: 1837879082)"; idBox.PlaceholderColor3 = COLORS.TextDim; idBox.Text = musicState.customId; idBox.TextSize = 10; idBox.Font = Enum.Font.GothamMedium; idBox.ClearTextOnFocus = false; idBox.BorderSizePixel = 0; idBox.ZIndex = 6
+		Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 4); Instance.new("UIStroke", idBox).Color = COLORS.Border
+		idBox:GetPropertyChangedSignal("Text"):Connect(function() musicState.customId = idBox.Text end)
+
+		addButton(c, "Reproducir ID Manual", function()
+			playAssetIdNow(idBox.Text, "ID " .. tostring(idBox.Text))
+		end)
+
+		local scroll = Instance.new("ScrollingFrame", c); scroll.Size = UDim2.new(1, 0, 0, 120); scroll.BackgroundColor3 = COLORS.InputBg; scroll.BorderSizePixel = 0; scroll.ScrollBarThickness = 3; scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; scroll.CanvasSize = UDim2.new(0, 0, 0, 0); scroll.ZIndex = 6
+		Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 5); Instance.new("UIStroke", scroll).Color = COLORS.Border
+		Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 4)
+		local filterBtn, playBtn
+		local function refreshM()
+			if not nowLbl.Parent or not scroll.Parent then return end
+			local list = getFilteredPlaylist()
+			local cur = list[musicState.index] or list[1]
+			local actuallyPlaying = musicState.playing or (musicSound and musicSound.IsPlaying)
+			nowLbl.Text = (actuallyPlaying and "[PLAY] " or "[PAUSE] ") .. (cur and cur.title or "Sin pista") .. " · " .. tostring(musicState.status)
+			if filterBtn then filterBtn.Text = "Filtro: " .. musicState.filter end
+			if playBtn then playBtn.Text = actuallyPlaying and "Pausar" or "Reproducir" end
+			for _, ch in ipairs(scroll:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
+			for i, tr in ipairs(list) do
+				local act = (i == musicState.index) and actuallyPlaying
+				local b = Instance.new("TextButton", scroll); b.Size = UDim2.new(1, 0, 0, 26); b.BackgroundColor3 = act and COLORS.AccentDark or COLORS.ControlBg; b.TextColor3 = act and COLORS.TextMain or COLORS.TextMuted
+				b.Text = (act and "> " or "- ") .. tr.title; b.TextSize = 10; b.Font = act and Enum.Font.GothamBold or Enum.Font.GothamMedium; b.TextXAlignment = Enum.TextXAlignment.Left; b.BorderSizePixel = 0; b.ZIndex = 7
+				Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+				b.MouseButton1Click:Connect(function() playTrackAt(i) end)
+			end
+		end
+		uiHooks.music = refreshM
+		filterBtn = addButton(c, "Filtro: " .. musicState.filter, function()
+			musicState.filter = (musicState.filter == "Todos") and "Anuel AA" or ((musicState.filter == "Anuel AA") and "Hades66" or "Todos")
+			musicState.index = 1; refreshM()
+		end)
+		playBtn = addButton(c, musicState.playing and "Pausar" or "Reproducir", togglePlayPauseMusic)
+		addButton(c, "Siguiente Pista", function() playTrackAt(musicState.index + 1) end)
+		addButton(c, "Pista Anterior", function() playTrackAt(musicState.index - 1) end)
+		refreshM()
+	end
+
+	local function buildWaypointsCard(col)
+		local c = createSectionCard(col, "Waypoints (TP Sin Lag · Max 30)", "")
+		local box = Instance.new("TextBox", c); box.Size = UDim2.new(1, 0, 0, 28); box.BackgroundColor3 = COLORS.InputBg; box.TextColor3 = COLORS.TextMain; box.PlaceholderText = "Nombre waypoint"; box.PlaceholderColor3 = COLORS.TextDim; box.Text = ""; box.TextSize = 11; box.Font = Enum.Font.GothamMedium; box.ClearTextOnFocus = false; box.BorderSizePixel = 0; box.ZIndex = 6
+		Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4); Instance.new("UIStroke", box).Color = COLORS.Border
+		local stLbl = Instance.new("TextLabel", c); stLbl.Size = UDim2.new(1, 0, 0, 20); stLbl.BackgroundColor3 = COLORS.InputBg; stLbl.TextColor3 = COLORS.TextMuted; stLbl.Text = safeTpStatusText; stLbl.TextSize = 10; stLbl.Font = Enum.Font.GothamMedium; stLbl.TextXAlignment = Enum.TextXAlignment.Left; stLbl.BorderSizePixel = 0; stLbl.ZIndex = 6
+		Instance.new("UICorner", stLbl).CornerRadius = UDim.new(0, 4)
+		uiHooks.waypointStatus = function(m) if stLbl.Parent then stLbl.Text = tostring(m) end end
+		local scroll = Instance.new("ScrollingFrame", c); scroll.Size = UDim2.new(1, 0, 0, 120); scroll.BackgroundColor3 = COLORS.InputBg; scroll.BorderSizePixel = 0; scroll.ScrollBarThickness = 3; scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; scroll.CanvasSize = UDim2.new(0, 0, 0, 0); scroll.ZIndex = 6
+		Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 5); Instance.new("UIStroke", scroll).Color = COLORS.Border
+		Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 4)
+		local function refreshW()
+			if not scroll.Parent then return end
+			for _, ch in ipairs(scroll:GetChildren()) do if ch:IsA("Frame") or ch:IsA("TextLabel") then ch:Destroy() end end
+			for i, wp in ipairs(state.waypoints) do
+				local sel = (i == state.selectedWaypointIndex)
+				local row = Instance.new("Frame", scroll); row.Size = UDim2.new(1, 0, 0, 26); row.BackgroundColor3 = sel and COLORS.AccentDark or COLORS.ControlBg; row.BorderSizePixel = 0; row.ZIndex = 7
+				Instance.new("UICorner", row).CornerRadius = UDim.new(0, 4)
+				local sb = Instance.new("TextButton", row); sb.Size = UDim2.new(1, -26, 1, 0); sb.Position = UDim2.fromOffset(4, 0); sb.BackgroundTransparency = 1; sb.Text = (sel and "> " or "- ") .. tostring(i) .. ". " .. tostring(wp.name); sb.TextColor3 = sel and COLORS.TextMain or COLORS.TextMuted; sb.TextSize = 10; sb.Font = sel and Enum.Font.GothamBold or Enum.Font.GothamMedium; sb.TextXAlignment = Enum.TextXAlignment.Left; sb.ZIndex = 8
+				sb.MouseButton1Click:Connect(function() state.selectedWaypointIndex = i; refreshW() end)
+				local db = Instance.new("TextButton", row); db.Size = UDim2.fromOffset(22, 22); db.Position = UDim2.new(1, -24, 0.5, -11); db.BackgroundColor3 = COLORS.CardBg; db.Text = "X"; db.TextColor3 = COLORS.AccentRed; db.TextSize = 10; db.Font = Enum.Font.GothamBold; db.BorderSizePixel = 0; db.ZIndex = 8
+				Instance.new("UICorner", db).CornerRadius = UDim.new(0, 3)
+				db.MouseButton1Click:Connect(function()
+					table.remove(state.waypoints, i)
+					state.selectedWaypointIndex = (#state.waypoints == 0) and 1 or math.clamp(state.selectedWaypointIndex, 1, #state.waypoints)
+					updateWaypointStatus("Eliminado (" .. tostring(#state.waypoints) .. "/" .. tostring(MAX_WAYPOINTS) .. ")"); refreshW()
+				end)
+			end
+		end
+		addButton(c, "Guardar Posicion", function(b) local ok = saveCurrentPositionWaypoint(box.Text); if ok then box.Text = ""; refreshW() end; b.Text = ok and "Guardado" or "Error" end)
+		addButton(c, formatOptionWithBind("TP Sin Lag Seleccionado", state.keybinds.safeTpWaypoint), function(b) local ok = tpToSelectedWaypoint(); b.Text = ok and "TP Listo" or "Sin WP" end)
+		addButton(c, "Cancelar TP", function(b) safeTpCancelRequested = true; safeTpBusy = false; updateWaypointStatus("TP detenido"); b.Text = "Detenido" end)
+		refreshW()
+	end
+
+	local function buildPlayersCard(col)
+		local c = createSectionCard(col, "Server Players", "")
+		local info = Instance.new("TextLabel", c); info.Size = UDim2.new(1, 0, 0, 20); info.BackgroundColor3 = COLORS.InputBg; info.TextColor3 = COLORS.TextMuted; info.Text = "Selecciona jugador"; info.TextSize = 10; info.Font = Enum.Font.GothamMedium; info.TextXAlignment = Enum.TextXAlignment.Left; info.BorderSizePixel = 0; info.ZIndex = 6
+		Instance.new("UICorner", info).CornerRadius = UDim.new(0, 4)
+		local scroll = Instance.new("ScrollingFrame", c); scroll.Size = UDim2.new(1, 0, 0, 140); scroll.BackgroundColor3 = COLORS.InputBg; scroll.BorderSizePixel = 0; scroll.ScrollBarThickness = 3; scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; scroll.CanvasSize = UDim2.new(0, 0, 0, 0); scroll.ZIndex = 6
+		Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 5); Instance.new("UIStroke", scroll).Color = COLORS.Border
+		Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 4)
+		local function refreshP()
+			if not scroll.Parent then return end
+			for _, ch in ipairs(scroll:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= player then
+					if not selectedTargetPlayer then selectedTargetPlayer = plr end
+					local sel = (plr == selectedTargetPlayer)
+					local b = Instance.new("TextButton", scroll); b.Size = UDim2.new(1, 0, 0, 26); b.BackgroundColor3 = sel and COLORS.AccentDark or COLORS.ControlBg; b.TextColor3 = sel and COLORS.TextMain or COLORS.TextMuted
+					b.Text = (sel and "> " or "- ") .. plr.DisplayName .. " (@" .. plr.Name .. ")"; b.TextSize = 10; b.Font = sel and Enum.Font.GothamBold or Enum.Font.GothamMedium; b.TextXAlignment = Enum.TextXAlignment.Left; b.BorderSizePixel = 0; b.ZIndex = 7
+					Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+					b.MouseButton1Click:Connect(function() selectedTargetPlayer = plr; info.Text = "Objetivo: " .. plr.DisplayName; refreshP() end)
+				end
+			end
+		end
+		uiHooks.players = refreshP
+		addButton(c, "TP Limpio al Jugador", function(b) local ok = tpToTargetPlayer(selectedTargetPlayer); b.Text = ok and "TP Listo" or "Sin Objetivo" end)
+		addButton(c, "Actualizar Lista", refreshP)
+		refreshP()
+	end
+
+	local function buildServersCard(col)
+		local c = createSectionCard(col, "Server Browser", "")
+		local st = Instance.new("TextLabel", c); st.Size = UDim2.new(1, 0, 0, 20); st.BackgroundColor3 = COLORS.InputBg; st.TextColor3 = COLORS.TextMuted; st.Text = serverBrowserStatus; st.TextSize = 10; st.Font = Enum.Font.GothamMedium; st.TextXAlignment = Enum.TextXAlignment.Left; st.BorderSizePixel = 0; st.ZIndex = 6
+		Instance.new("UICorner", st).CornerRadius = UDim.new(0, 4)
+		local scroll = Instance.new("ScrollingFrame", c); scroll.Size = UDim2.new(1, 0, 0, 130); scroll.BackgroundColor3 = COLORS.InputBg; scroll.BorderSizePixel = 0; scroll.ScrollBarThickness = 3; scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; scroll.CanvasSize = UDim2.new(0, 0, 0, 0); scroll.ZIndex = 6
+		Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 5); Instance.new("UIStroke", scroll).Color = COLORS.Border
+		Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 4)
+		local function refreshS()
+			if not st.Parent or not scroll.Parent then return end
+			st.Text = serverBrowserStatus
+			for _, ch in ipairs(scroll:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
+			for _, srv in ipairs(serverListCache) do
+				local b = Instance.new("TextButton", scroll); b.Size = UDim2.new(1, 0, 0, 26); b.BackgroundColor3 = srv.isCurrent and COLORS.AccentDark or COLORS.ControlBg; b.TextColor3 = COLORS.TextMain
+				b.Text = string.format("%s | %d/%d | %dms", string.sub(tostring(srv.id), 1, 8), srv.playing, srv.maxPlayers, srv.ping); b.TextSize = 10; b.Font = Enum.Font.GothamMedium; b.TextXAlignment = Enum.TextXAlignment.Left; b.BorderSizePixel = 0; b.ZIndex = 7
+				Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+				b.MouseButton1Click:Connect(function()
+					if not srv.isCurrent then pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, srv.id, player) end) end
+				end)
+			end
+		end
+		uiHooks.servers = refreshS
+		addButton(c, "Ordenar: " .. ((serverSortMode == "players") and "Mas Jugadores" or "Menor Ping"), function(b)
+			serverSortMode = (serverSortMode == "ping") and "players" or "ping"
+			table.sort(serverListCache, function(a, b2) return (serverSortMode == "players") and (a.playing > b2.playing) or (a.ping < b2.ping) end)
+			b.Text = "Ordenar: " .. ((serverSortMode == "players") and "Mas Jugadores" or "Menor Ping"); refreshS()
+		end)
+		addButton(c, "Actualizar Servidores", function(b)
+			if serverBrowserBusy then return end; serverBrowserBusy = true; serverBrowserStatus = "Buscando..."; refreshS()
+			task.spawn(function()
+				local raw = safeHttpGet("https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100")
+				local list = {}
+				if raw then
+					local okJ, dec = pcall(function() return HttpService:JSONDecode(raw) end)
+					if okJ and type(dec) == "table" and type(dec.data) == "table" then
+						for _, s in ipairs(dec.data) do
+							if type(s) == "table" and type(s.id) == "string" then
+								table.insert(list, { id = s.id, playing = tonumber(s.playing) or 0, maxPlayers = tonumber(s.maxPlayers) or 0, ping = tonumber(s.ping) or 999, isCurrent = (s.id == game.JobId) })
+							end
+						end
+					end
+				end
+				if #list == 0 then table.insert(list, { id = game.JobId ~= "" and game.JobId or "current", playing = #Players:GetPlayers(), maxPlayers = Players.MaxPlayers, ping = 0, isCurrent = true }) end
+				serverListCache = list; serverBrowserStatus = tostring(#list) .. " servidores"; serverBrowserBusy = false; refreshS()
+				if b and b.Parent then b.Text = "Actualizado" end
+			end)
+		end)
+		refreshS()
+	end
+
+	buildTabSection = function(tabKey)
+		clearColumns()
+		if tabKey == "Player" then
+			local lp = createSectionCard(leftCol, "Player", "")
+			addButton(lp, "Curacion Instantanea", function(b) local ok = restoreFullHealth(); b.Text = ok and "Salud Full" or "Sin Char" end)
+			addToggle(lp, formatOptionWithBind("God Mode", state.keybinds.godMode), state.godMode, function(v) state.godMode = v; if v then restoreFullHealth() end end)
+			addToggle(lp, formatOptionWithBind("Fast Run", state.keybinds.fastRun), state.fastRun, function(v) state.fastRun = v; applyFastRunToCharacter() end)
+			addSlider(lp, "Fast Run Speed", 16, 160, state.fastRunSpeed, " ws", function(v) state.fastRunSpeed = v; if state.fastRun then applyFastRunToCharacter() end end)
+			local u = createSectionCard(rightCol, "Movement & Collect", "")
+			addToggle(u, formatOptionWithBind("Fly", state.keybinds.fly), state.fly, function(v) state.fly = v; if not v then applyFlyToCharacter(0, workspace.CurrentCamera) end end)
+			addSlider(u, "Fly Speed", 15, 250, state.flySpeed, " sps", function(v) state.flySpeed = v end)
+			addToggle(u, formatOptionWithBind("Noclip", state.keybinds.noclip), state.noclip, function(v) state.noclip = v; applyNoclipToCharacter() end)
+			addToggle(u, formatOptionWithBind("Fast Collect", state.keybinds.fastCollect), state.fastCollect, function(v)
+				state.fastCollect = v; lastFastCollectTime = 0
+				if v then refreshWorldInteractablesCache(true); task.defer(runFastCollectCycle) else restorePromptDurations() end
+			end)
+		elseif tabKey == "Weapons" then
+			local a = createSectionCard(leftCol, "Combat & Bodypart", "")
+			addToggle(a, formatOptionWithBind("Aimbot", state.keybinds.aimbot), state.aimbot, function(v) state.aimbot = v; if not v then stickyTargetPlayer = nil end; syncVisibility() end)
+			addSlider(a, "Aimbot Smooth", 5, 100, math.floor((state.aimbotSmooth or 0.35) * 100 + 0.5), "%", function(v) state.aimbotSmooth = math.clamp(v / 100, 0.05, 1) end)
+			addToggle(a, formatOptionWithBind("Silent Aim", state.keybinds.silentAim), state.silentAim, function(v) state.silentAim = v; syncVisibility() end)
+			addToggle(a, formatOptionWithBind("Magic Bullets", state.keybinds.magicBullets), state.magicBullets, function(v) state.magicBullets = v; syncVisibility() end)
+			addNoobBodypartDoll(a, state.aimPart, function(newZone) state.aimPart = newZone end)
+
+			local tCard = createSectionCard(rightCol, "Triggerbot", "")
+			addToggle(tCard, formatOptionWithBind("Triggerbot", state.keybinds.triggerbot), state.triggerbot, function(v) state.triggerbot = v; syncVisibility() end)
+			addSlider(tCard, "Trigger Delay", 20, 400, state.triggerDelayMs, " ms", function(v) state.triggerDelayMs = v end)
+			addToggle(tCard, "No Delay", state.noDelay, function(v) state.noDelay = v end)
+
+			local fCard = createSectionCard(rightCol, "FOV Settings", "")
+			addToggle(fCard, "Enable FOV", state.fovEnabled, function(v) state.fovEnabled = v; syncVisibility() end)
+			addToggle(fCard, "Show FOV Circle", state.showFov, function(v) state.showFov = v; syncVisibility() end)
+			addSlider(fCard, "FOV Radius", 30, 400, state.fovRadius, " px", function(v) state.fovRadius = v; if applyEspVisuals then applyEspVisuals() end end)
+			addColorSelector(fCard, "FOV Color", state.fovColorIndex, function(newIdx)
+				state.fovColorIndex = newIdx
+				if applyEspVisuals then applyEspVisuals() end
+			end)
+			addToggle(fCard, "Sticky Aim", state.stickyAim, function(v) state.stickyAim = v; if not v then stickyTargetPlayer = nil end end)
+			addToggle(fCard, "Visible Check", state.visibleCheck, function(v) state.visibleCheck = v end)
+			addToggle(fCard, "Hitsound", state.hitsound, function(v) state.hitsound = v end)
+		elseif tabKey == "Vehicles" then
+			local vc = createSectionCard(leftCol, "Vehicles", "")
+			addToggle(vc, formatOptionWithBind("Car Speed Boost", state.keybinds.carSpeedBoost), state.carSpeedBoost, function(v) state.carSpeedBoost = v end)
+			addSlider(vc, "Car Speed", 20, 450, state.carSpeed, " sps", function(v) state.carSpeed = v end)
+			addSlider(vc, "Reverse Speed", 5, 120, state.carReverseSpeed, " sps", function(v) state.carReverseSpeed = v end)
+			addToggle(vc, formatOptionWithBind("Car Fly", state.keybinds.carFly), state.carFly, function(v) state.carFly = v end)
+			addSlider(vc, "Car Fly Speed", 15, 250, state.carFlySpeed, " sps", function(v) state.carFlySpeed = v end)
+			addButton(vc, "Enderezar / Reparar Vehiculo", function(b) local ok = straightenAndRepairVehicle(); b.Text = ok and "Listo" or "Sin Auto" end)
+		elseif tabKey == "Players" then
+			buildPlayersCard(leftCol)
+		elseif tabKey == "Music" then
+			buildMusicCard(leftCol)
+			local ac = createSectionCard(rightCol, "Audio Controls", "")
+			addToggle(ac, "Repetir Pista", musicState.loopTrack, function(v)
+				musicState.loopTrack = v
+				if musicSound then pcall(function() musicSound.Looped = v end) end
+			end)
+			addSlider(ac, "Volumen", 0, 100, math.floor(musicState.volume * 100 + 0.5), "%", function(v) setMusicVolume(v / 100) end)
+		elseif tabKey == "Emotes" then
+			buildEmotesCard(leftCol)
+		elseif tabKey == "Positions" then
+			buildWaypointsCard(leftCol)
+			local tc = createSectionCard(rightCol, "TP Opciones", "")
+			addToggle(tc, "TP Instantaneo", state.tpInstantClean, function(v) state.tpInstantClean = v end)
+			addToggle(tc, "Fast Collect al llegar", state.collectOnTp, function(v) state.collectOnTp = v end)
+			buildServersCard(rightCol)
+		elseif tabKey == "Visuals" then
+			local vc = createSectionCard(leftCol, "ESP & Visuals", "")
+			addToggle(vc, formatOptionWithBind("Skeleton ESP", state.keybinds.skeletons), state.skeletons, function(v) state.skeletons = v; syncVisibility() end)
+			addColorSelector(vc, "Skeleton Color", state.skeletonColorIndex, function(newIdx)
+				state.skeletonColorIndex = newIdx
+				if applyEspVisuals then applyEspVisuals() end
+			end)
+			addToggle(vc, formatOptionWithBind("Show Names", state.keybinds.showNames), state.showNames, function(v) state.showNames = v; syncVisibility() end)
+			addColorSelector(vc, "Name Color", state.nameColorIndex, function(newIdx)
+				state.nameColorIndex = newIdx
+				if applyEspVisuals then applyEspVisuals() end
+			end)
+			addSlider(vc, "Name Size", 10, 24, state.nameSize, " px", function(v) state.nameSize = v; if applyEspVisuals then applyEspVisuals() end end)
+
+			local spCard = createSectionCard(rightCol, "Stream Proof", "")
+			addToggle(spCard, formatOptionWithBind("Stream Proof", state.keybinds.streamerProof), state.streamerProof, function(v)
+				state.streamerProof = v
+				syncVisibility()
+			end)
+			local spInfo = Instance.new("TextLabel", spCard)
+			spInfo.Size = UDim2.new(1, 0, 0, 28); spInfo.BackgroundColor3 = COLORS.InputBg; spInfo.TextColor3 = COLORS.TextMuted
+			spInfo.Text = "Oculta menu y ESP al instante (" .. formatBindLabel(state.keybinds.streamerProof) .. ")"
+			spInfo.TextSize = 10; spInfo.Font = Enum.Font.GothamMedium; spInfo.TextWrapped = true; spInfo.BorderSizePixel = 0; spInfo.ZIndex = 6
+			Instance.new("UICorner", spInfo).CornerRadius = UDim.new(0, 4)
+		elseif tabKey == "Configs" then
+			local cc = createSectionCard(leftCol, "Config & Keybinds", "")
+			addButton(cc, "Guardar Config", function(b) b.Text = saveConfigToStorage() end)
+			addButton(cc, "Cargar Config", function(b) b.Text = loadConfigFromStorage() and "Cargada" or "Sin Config" end)
+			local kb = createSectionCard(rightCol, "Keybinds", "")
+			for _, e in ipairs(KEYBIND_ORDER) do addKeybindRow(kb, e.label, e.key) end
+		elseif tabKey == "Executor" then
+			local ec = createSectionCard(leftCol, "Lua Executor", "")
+			local box = Instance.new("TextBox", ec); box.Size = UDim2.new(1, 0, 0, 130); box.BackgroundColor3 = COLORS.InputBg; box.TextColor3 = COLORS.TextMain; box.Text = executorSourceCode; box.TextSize = 10; box.Font = Enum.Font.Code; box.MultiLine = true; box.TextWrapped = true; box.ClearTextOnFocus = false; box.TextXAlignment = Enum.TextXAlignment.Left; box.TextYAlignment = Enum.TextYAlignment.Top; box.BorderSizePixel = 0; box.ZIndex = 6
+			Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5); Instance.new("UIStroke", box).Color = COLORS.Border
+			box:GetPropertyChangedSignal("Text"):Connect(function() executorSourceCode = box.Text end)
+			addButton(ec, "Ejecutar Script", function(b)
+				if typeof(loadstring) ~= "function" then b.Text = "Sin loadstring"; return end
+				local fn, err = loadstring(box.Text)
+				if not fn then b.Text = "Error sintaxis"; warn(err); return end
+				local ok, rerr = pcall(fn)
+				b.Text = ok and "Ejecutado" or "Error"
+				if not ok then warn(rerr) end
+			end)
+		end
+	end
+end
+
+renderPage = function(k) activePageKey = k; buildTabSection(k) end
+
+-- Sidebar
+do
+	local navScroll = Instance.new("ScrollingFrame", sidebar)
+	navScroll.Size = UDim2.new(1, 0, 1, -182); navScroll.Position = UDim2.fromOffset(0, 136); navScroll.BackgroundTransparency = 1; navScroll.BorderSizePixel = 0; navScroll.ScrollBarThickness = 2; navScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; navScroll.CanvasSize = UDim2.new(0, 0, 0, 0); navScroll.ZIndex = 4
+	Instance.new("UIListLayout", navScroll).Padding = UDim.new(0, 3)
+	local btns = {}
+	for _, grp in ipairs(SIDEBAR_GROUPS) do
+		for _, it in ipairs(grp.items) do
+			local b = Instance.new("TextButton", navScroll); b.Size = UDim2.new(1, 0, 0, 28); b.BackgroundColor3 = COLORS.AccentDark; b.BackgroundTransparency = (it.name == "Player") and 0.15 or 1; b.Text = ""; b.BorderSizePixel = 0; b.ZIndex = 5
+			local bar = Instance.new("Frame", b); bar.Size = UDim2.new(0, 3, 1, 0); bar.BackgroundColor3 = COLORS.AccentRed; bar.BorderSizePixel = 0; bar.Visible = (it.name == "Player"); bar.ZIndex = 6
+			local tl = Instance.new("TextLabel", b); tl.Size = UDim2.new(1, -18, 1, 0); tl.Position = UDim2.fromOffset(12, 0); tl.BackgroundTransparency = 1; tl.Text = it.name; tl.TextColor3 = (it.name == "Player") and COLORS.TextMain or COLORS.TextMuted; tl.TextSize = 11; tl.Font = (it.name == "Player") and Enum.Font.GothamBold or Enum.Font.GothamMedium; tl.TextXAlignment = Enum.TextXAlignment.Left; tl.ZIndex = 6
+			btns[it.name] = { b = b, bar = bar, tl = tl }
+			b.MouseButton1Click:Connect(function()
+				topTitleLbl.Text = it.name
+				for n, o in pairs(btns) do
+					local sel = (n == it.name)
+					o.b.BackgroundTransparency = sel and 0.15 or 1; o.bar.Visible = sel
+					o.tl.TextColor3 = sel and COLORS.TextMain or COLORS.TextMuted; o.tl.Font = sel and Enum.Font.GothamBold or Enum.Font.GothamMedium
+				end
+				renderPage(it.name)
+			end)
+		end
+	end
+end
+
+renderPage("Player")
+if state.autoLoadConfig then loadConfigFromStorage() end
+
+-- Visuales y combate
+local fovCircle = safeNewDrawing("Circle")
+if fovCircle then
+	safeSetProp(fovCircle, "Visible", false); safeSetProp(fovCircle, "Thickness", 1.5); safeSetProp(fovCircle, "NumSides", 64); safeSetProp(fovCircle, "Filled", false)
+end
+local skelCache = {}
+local BONE_PAIRS = {
+	{ "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" }, { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" },
+	{ "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" }, { "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" },
+	{ "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" }, { "Head", "Torso" }, { "Torso", "Left Arm" },
+	{ "Torso", "Right Arm" }, { "Torso", "Left Leg" }, { "Torso", "Right Leg" },
+}
+
+local isTouchActive = false
+UserInputService.TouchStarted:Connect(function() isTouchActive = true end)
+UserInputService.TouchEnded:Connect(function() isTouchActive = false end)
+
+clearPlayerSkeletonEntry = function(plr)
+	local e = skelCache[plr]
+	if not e then return end
+	if e.lines then
+		for _, l in ipairs(e.lines) do safeRemoveDrawing(l) end
+	end
+	if e.tag then safeRemoveDrawing(e.tag) end
+	skelCache[plr] = nil
+end
+
+local function hidePlayerSkeletonEntry(e)
+	if not e then return end
+	if e.lines then
+		for _, l in ipairs(e.lines) do safeSetProp(l, "Visible", false) end
+	end
+	if e.tag then safeSetProp(e.tag, "Visible", false) end
+end
+
+local function isPartVisibleFromCam(cam, targetPos, ignoreChar)
+	if not state.visibleCheck or not cam then return true end
+	local origin = cam.CFrame.Position
+	local dir = targetPos - origin
+	if dir.Magnitude <= 0.05 then return true end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local list = { ignoreChar }
+	if player.Character then table.insert(list, player.Character) end
+	params.FilterDescendantsInstances = list
+	local hit = workspace:Raycast(origin, dir, params)
+	return not hit or hit.Instance:IsDescendantOf(ignoreChar)
+end
+
+applyEspVisuals = function()
+	if not hasDrawing then return end
+	safeSetProp(fovCircle, "Color", getPaletteEntry(state.fovColorIndex).color)
+	safeSetProp(fovCircle, "Radius", state.fovRadius)
+	for _, e in pairs(skelCache) do
+		if e.lines then
+			for _, l in ipairs(e.lines) do
+				safeSetProp(l, "Color", getPaletteEntry(state.skeletonColorIndex).color)
+			end
+		end
+		if e.tag then
+			safeSetProp(e.tag, "Color", getPaletteEntry(state.nameColorIndex).color)
+			safeSetProp(e.tag, "Size", state.nameSize)
+		end
+	end
+end
+
+syncVisibility = function()
+	if not isAuthenticated then
+		mainGui.Enabled = false
+		menuFrame.Visible = false
+		mobileReopenBtn.Visible = false
+		safeSetProp(fovCircle, "Visible", false)
+		for plr in pairs(skelCache) do clearPlayerSkeletonEntry(plr) end
+		return
+	end
+
+	if state.streamerProof then
+		mainGui.Enabled = false
+		menuFrame.Visible = false
+		mobileReopenBtn.Visible = false
+		safeSetProp(fovCircle, "Visible", false)
+		for _, e in pairs(skelCache) do hidePlayerSkeletonEntry(e) end
+		return
+	end
+
+	mainGui.Enabled = true
+	menuFrame.Visible = not uiHiddenByClose
+	mobileReopenBtn.Visible = uiHiddenByClose
+	if not state.skeletons then
+		for _, e in pairs(skelCache) do hidePlayerSkeletonEntry(e) end
+	end
+	if not state.fovEnabled or not state.showFov then
+		safeSetProp(fovCircle, "Visible", false)
+	end
+end
+
+openMainMenuAfterLogin = function()
+	isAuthenticated = true
+	uiHiddenByClose = false
+	refreshWorldInteractablesCache(true)
+	if state.godMode then restoreFullHealth() else updateHealthMeter() end
+	if state.fastCollect then runFastCollectCycle() end
+	syncVisibility()
+end
+
+-- Login: Login/Register + Remember Me + Show/Hide + 0.10 speed + avatar con aro rojo + brillitos
+do
+	local loginGui = Instance.new("ScreenGui", playerGui); loginGui.Name = "ModernLoginUI"; loginGui.ResetOnSpawn = false; loginGui.IgnoreGuiInset = true; loginGui.DisplayOrder = 1000
+	local backdrop = Instance.new("Frame", loginGui); backdrop.Size = UDim2.fromScale(1, 1); backdrop.BackgroundTransparency = 1; backdrop.BorderSizePixel = 0
+	local card = Instance.new("Frame", backdrop); card.Size = UDim2.new(0.94, 0, 0.88, 0)
+	local lClamp = Instance.new("UISizeConstraint", card)
+	lClamp.MinSize = Vector2.new(330, 330); lClamp.MaxSize = Vector2.new(740, 440)
+	card.Position = UDim2.fromScale(0.5, 0.5); card.AnchorPoint = Vector2.new(0.5, 0.5); card.BackgroundColor3 = Color3.fromRGB(0, 0, 0); card.ClipsDescendants = true; card.BorderSizePixel = 0
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+	Instance.new("UIStroke", card).Color = COLORS.Border
+
+	local cardSparkles = attachSparkles(card, 26, 2)
+
+	local waterClock = 0
+	local waterConn
+	waterConn = RunService.RenderStepped:Connect(function(dt)
+		if not card.Parent then
+			if waterConn then waterConn:Disconnect(); waterConn = nil end
+			return
+		end
+		waterClock += dt * 0.10
+		local waveX = math.sin(waterClock * 1.15) * 6
+		local waveY = math.cos(waterClock * 0.9) * 5
+		card.Position = UDim2.new(0.5, waveX, 0.5, waveY)
+	end)
+
+	local rightArt = Instance.new("Frame", card); rightArt.Size = UDim2.new(0.46, 0, 1, 0); rightArt.Position = UDim2.fromScale(0.54, 0); rightArt.BackgroundColor3 = Color3.fromRGB(0, 0, 0); rightArt.BackgroundTransparency = 0.25; rightArt.BorderSizePixel = 0; rightArt.ZIndex = 3
+	local rightDivider = Instance.new("Frame", rightArt); rightDivider.Size = UDim2.new(0, 1, 1, 0); rightDivider.BackgroundColor3 = COLORS.Border; rightDivider.BorderSizePixel = 0; rightDivider.ZIndex = 3
+
+	local avatarRing = Instance.new("Frame", rightArt)
+	avatarRing.Size = UDim2.fromOffset(104, 104); avatarRing.Position = UDim2.new(0.5, -52, 0.5, -62)
+	avatarRing.BackgroundColor3 = COLORS.ControlBg; avatarRing.BorderSizePixel = 0; avatarRing.ZIndex = 4
+	Instance.new("UICorner", avatarRing).CornerRadius = UDim.new(1, 0)
+	Instance.new("UIStroke", avatarRing).Color = COLORS.AccentRed
+	local ringStroke = avatarRing:FindFirstChildOfClass("UIStroke")
+	if ringStroke then ringStroke.Thickness = 2.5 end
+
+	local artImg = Instance.new("ImageLabel", avatarRing)
+	artImg.Size = UDim2.fromScale(1, 1); artImg.BackgroundTransparency = 1; artImg.ZIndex = 4
+	Instance.new("UICorner", artImg).CornerRadius = UDim.new(1, 0)
+	task.spawn(function()
+		if RIGHT_ART_ASSET ~= "" and string.find(RIGHT_ART_ASSET, "^rbxassetid://") then artImg.Image = RIGHT_ART_ASSET; return end
+		if RIGHT_ART_LOCAL_FILE ~= "" and typeof(getcustomasset) == "function" and typeof(isfile) == "function" then
+			local okL, urlL = pcall(function() return isfile(RIGHT_ART_LOCAL_FILE) and getcustomasset(RIGHT_ART_LOCAL_FILE) or nil end)
+			if okL and urlL then artImg.Image = urlL; return end
+		end
+		local okT, th = pcall(function() return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420) end)
+		if okT and th and artImg.Parent then artImg.Image = th end
+	end)
+
+	local rightUserLbl = Instance.new("TextLabel", rightArt)
+	rightUserLbl.Size = UDim2.new(1, -16, 0, 22); rightUserLbl.Position = UDim2.new(0, 8, 0.5, 50)
+	rightUserLbl.BackgroundTransparency = 1; rightUserLbl.Text = string.upper(player.DisplayName)
+	rightUserLbl.TextColor3 = COLORS.TextMain; rightUserLbl.TextSize = 14; rightUserLbl.Font = Enum.Font.GothamBlack; rightUserLbl.ZIndex = 4
+
+	local rightSubLbl = Instance.new("TextLabel", rightArt)
+	rightSubLbl.Size = UDim2.new(1, -16, 0, 18); rightSubLbl.Position = UDim2.new(0, 8, 0.5, 70)
+	rightSubLbl.BackgroundTransparency = 1; rightSubLbl.Text = "Client"
+	rightSubLbl.TextColor3 = COLORS.AccentRed; rightSubLbl.TextSize = 11; rightSubLbl.Font = Enum.Font.GothamBold; rightSubLbl.ZIndex = 4
+
+	local leftPane = Instance.new("Frame", card); leftPane.Size = UDim2.new(0.54, -16, 1, 0); leftPane.Position = UDim2.fromOffset(12, 0); leftPane.BackgroundTransparency = 1; leftPane.ZIndex = 3
+
+	local brandRow = Instance.new("Frame", leftPane); brandRow.Size = UDim2.new(1, -16, 0, 32); brandRow.Position = UDim2.fromOffset(10, 16); brandRow.BackgroundTransparency = 1; brandRow.ZIndex = 4
+	local bRed = Instance.new("TextLabel", brandRow); bRed.Size = UDim2.new(0, 46, 1, 0); bRed.BackgroundTransparency = 1; bRed.Text = "ZZZ"; bRed.TextColor3 = COLORS.AccentRed; bRed.TextSize = 20; bRed.Font = Enum.Font.GothamBlack; bRed.TextXAlignment = Enum.TextXAlignment.Left; bRed.ZIndex = 4
+	local bWhite = Instance.new("TextLabel", brandRow); bWhite.Size = UDim2.new(0, 80, 1, 0); bWhite.Position = UDim2.fromOffset(45, 0); bWhite.BackgroundTransparency = 1; bWhite.Text = "MENU"; bWhite.TextColor3 = COLORS.TextMain; bWhite.TextSize = 20; bWhite.Font = Enum.Font.GothamBlack; bWhite.TextXAlignment = Enum.TextXAlignment.Left; bWhite.ZIndex = 4
+
+	local mode = "Login"
+	local tabLoginBtn = Instance.new("TextButton", leftPane); tabLoginBtn.Size = UDim2.fromOffset(64, 24); tabLoginBtn.Position = UDim2.fromOffset(10, 56); tabLoginBtn.BackgroundTransparency = 1; tabLoginBtn.Text = "Login"; tabLoginBtn.TextColor3 = COLORS.TextMain; tabLoginBtn.TextSize = 12; tabLoginBtn.Font = Enum.Font.GothamBold; tabLoginBtn.ZIndex = 4
+	local tabLoginBar = Instance.new("Frame", tabLoginBtn); tabLoginBar.Size = UDim2.new(1, 0, 0, 2); tabLoginBar.Position = UDim2.new(0, 0, 1, -2); tabLoginBar.BackgroundColor3 = COLORS.AccentRed; tabLoginBar.BorderSizePixel = 0; tabLoginBar.ZIndex = 4
+
+	local tabRegBtn = Instance.new("TextButton", leftPane); tabRegBtn.Size = UDim2.fromOffset(74, 24); tabRegBtn.Position = UDim2.fromOffset(80, 56); tabRegBtn.BackgroundTransparency = 1; tabRegBtn.Text = "Register"; tabRegBtn.TextColor3 = COLORS.TextMuted; tabRegBtn.TextSize = 12; tabRegBtn.Font = Enum.Font.GothamMedium; tabRegBtn.ZIndex = 4
+	local tabRegBar = Instance.new("Frame", tabRegBtn); tabRegBar.Size = UDim2.new(1, 0, 0, 2); tabRegBar.Position = UDim2.new(0, 0, 1, -2); tabRegBar.BackgroundColor3 = COLORS.AccentRed; tabRegBar.BorderSizePixel = 0; tabRegBar.Visible = false; tabRegBar.ZIndex = 4
+
+	local userBox = Instance.new("Frame", leftPane); userBox.Size = UDim2.new(1, -20, 0, 38); userBox.Position = UDim2.fromOffset(10, 92); userBox.BackgroundColor3 = COLORS.InputBg; userBox.BorderSizePixel = 0; userBox.ZIndex = 4; Instance.new("UICorner", userBox).CornerRadius = UDim.new(0, 6); Instance.new("UIStroke", userBox).Color = COLORS.Border
+	local userInput = Instance.new("TextBox", userBox); userInput.Size = UDim2.new(1, -16, 1, 0); userInput.Position = UDim2.fromOffset(8, 0); userInput.BackgroundTransparency = 1; userInput.Text = player.Name; userInput.PlaceholderText = "Username"; userInput.TextColor3 = COLORS.TextMain; userInput.TextSize = 12; userInput.Font = Enum.Font.GothamMedium; userInput.ClearTextOnFocus = false; userInput.TextXAlignment = Enum.TextXAlignment.Left; userInput.ZIndex = 5
+
+	local passBox = Instance.new("Frame", leftPane); passBox.Size = UDim2.new(1, -20, 0, 38); passBox.Position = UDim2.fromOffset(10, 138); passBox.BackgroundColor3 = COLORS.InputBg; passBox.BorderSizePixel = 0; passBox.ZIndex = 4; Instance.new("UICorner", passBox).CornerRadius = UDim.new(0, 6); Instance.new("UIStroke", passBox).Color = COLORS.Border
+	local passInput = Instance.new("TextBox", passBox); passInput.Size = UDim2.new(1, -54, 1, 0); passInput.Position = UDim2.fromOffset(8, 0); passInput.BackgroundTransparency = 1; passInput.Text = ""; passInput.PlaceholderText = "Password"; passInput.PlaceholderColor3 = COLORS.TextMuted; passInput.TextColor3 = COLORS.TextMain; passInput.TextSize = 12; passInput.Font = Enum.Font.GothamMedium; passInput.ClearTextOnFocus = false; passInput.TextXAlignment = Enum.TextXAlignment.Left; passInput.ZIndex = 5
+
+	local revealPassword = false
+	local lockBtn = Instance.new("TextButton", passBox)
+	lockBtn.Size = UDim2.fromOffset(42, 28); lockBtn.Position = UDim2.new(1, -46, 0.5, -14)
+	lockBtn.BackgroundColor3 = COLORS.ControlBg; lockBtn.TextColor3 = COLORS.TextMain
+	lockBtn.Text = "Show"; lockBtn.TextSize = 10; lockBtn.Font = Enum.Font.GothamBold; lockBtn.BorderSizePixel = 0; lockBtn.ZIndex = 5
+	Instance.new("UICorner", lockBtn).CornerRadius = UDim.new(0, 5)
+
+	local actualPassword = ""
+	local syncingMask = false
+	local function utf8CharLen(str)
+		local count = 0
+		for _ in string.gmatch(str, "[%z\1-\127\194-\244][\128-\191]*") do
+			count += 1
+		end
+		return count
+	end
+	local function renderPasswordField()
+		syncingMask = true
+		if revealPassword then
+			passInput.Text = actualPassword
+		else
+			local n = utf8CharLen(actualPassword)
+			passInput.Text = (n > 0) and string.rep("●", n) or ""
+		end
+		syncingMask = false
+	end
+
+	lockBtn.MouseButton1Click:Connect(function()
+		revealPassword = not revealPassword
+		lockBtn.Text = revealPassword and "Hide" or "Show"
+		lockBtn.BackgroundColor3 = revealPassword and COLORS.AccentDark or COLORS.ControlBg
+		renderPasswordField()
+	end)
+
+	passInput:GetPropertyChangedSignal("Text"):Connect(function()
+		if syncingMask then return end
+		local curText = passInput.Text or ""
+		if revealPassword then
+			actualPassword = curText
+			return
+		end
+		local curDots = utf8CharLen(curText)
+		local prevDots = utf8CharLen(actualPassword)
+		if curDots > prevDots then
+			local added = string.match(curText, "[^●]+$")
+			if added and added ~= "" then
+				actualPassword ..= added
+			else
+				actualPassword ..= string.rep("*", curDots - prevDots)
+			end
+		elseif curDots < prevDots then
+			local keep = math.max(0, curDots)
+			local rebuilt = ""
+			local idx = 0
+			for ch in string.gmatch(actualPassword, "[%z\1-\127\194-\244][\128-\191]*") do
+				idx += 1
+				if idx <= keep then rebuilt ..= ch end
+			end
+			actualPassword = rebuilt
+		end
+		renderPasswordField()
+	end)
+
+	local rememberMe = true
+	local remRow = Instance.new("TextButton", leftPane); remRow.Size = UDim2.new(1, -20, 0, 24); remRow.Position = UDim2.fromOffset(10, 184); remRow.BackgroundTransparency = 1; remRow.Text = ""; remRow.ZIndex = 4
+	local remSq = Instance.new("Frame", remRow); remSq.Size = UDim2.fromOffset(14, 14); remSq.Position = UDim2.fromOffset(0, 5); remSq.BackgroundColor3 = COLORS.AccentRed; remSq.BorderSizePixel = 0; remSq.ZIndex = 4; Instance.new("UICorner", remSq).CornerRadius = UDim.new(0, 3)
+	local remLbl = Instance.new("TextLabel", remRow); remLbl.Size = UDim2.new(1, -20, 1, 0); remLbl.Position = UDim2.fromOffset(20, 0); remLbl.BackgroundTransparency = 1; remLbl.Text = "Remember Me"; remLbl.TextColor3 = COLORS.TextMuted; remLbl.TextSize = 11; remLbl.Font = Enum.Font.GothamMedium; remLbl.TextXAlignment = Enum.TextXAlignment.Left; remLbl.ZIndex = 4
+	remRow.MouseButton1Click:Connect(function()
+		rememberMe = not rememberMe
+		remSq.BackgroundColor3 = rememberMe and COLORS.AccentRed or COLORS.ControlBg
+	end)
+
+	local stLbl = Instance.new("TextLabel", leftPane); stLbl.Size = UDim2.new(1, -20, 0, 18); stLbl.Position = UDim2.fromOffset(10, 214); stLbl.BackgroundTransparency = 1; stLbl.Text = ""; stLbl.TextColor3 = COLORS.AccentRed; stLbl.TextSize = 10; stLbl.Font = Enum.Font.GothamMedium; stLbl.TextXAlignment = Enum.TextXAlignment.Left; stLbl.ZIndex = 4
+	local btn = Instance.new("TextButton", leftPane); btn.Size = UDim2.new(1, -20, 0, 40); btn.Position = UDim2.fromOffset(10, 238); btn.BackgroundColor3 = COLORS.AccentRed; btn.Text = "Login"; btn.TextColor3 = COLORS.TextMain; btn.TextSize = 13; btn.Font = Enum.Font.GothamBold; btn.BorderSizePixel = 0; btn.ZIndex = 4; Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+	local function setTabMode(newMode)
+		mode = newMode
+		local isL = (mode == "Login")
+		tabLoginBar.Visible = isL; tabRegBar.Visible = not isL
+		tabLoginBtn.TextColor3 = isL and COLORS.TextMain or COLORS.TextMuted
+		tabRegBtn.TextColor3 = (not isL) and COLORS.TextMain or COLORS.TextMuted
+		btn.Text = isL and "Login" or "Register"
+	end
+	tabLoginBtn.MouseButton1Click:Connect(function() setTabMode("Login") end)
+	tabRegBtn.MouseButton1Click:Connect(function() setTabMode("Register") end)
+
+	local function go()
+		local pw = string.gsub(actualPassword or "", "^%s*(.-)%s*$", "%1")
+		if pw == VALID_PASSWORD then
+			if rememberMe then
+				pcall(function() player:SetAttribute("ZZZSavedUser", userInput.Text) end)
+			end
+			stLbl.TextColor3 = COLORS.Success; stLbl.Text = "welcome, " .. tostring(userInput.Text); task.wait(0.2); if waterConn then waterConn:Disconnect(); waterConn = nil end; if cardSparkles then cardSparkles.destroy() end; loginGui:Destroy(); openMainMenuAfterLogin()
+		else
+			stLbl.TextColor3 = COLORS.AccentRed; stLbl.Text = "Contrasena incorrecta."
+		end
+	end
+	btn.MouseButton1Click:Connect(go)
+	passInput.FocusLost:Connect(function(ep) if ep then go() end end)
+end
+
+-- Keybinds y bucle principal
+do
+	local BIND_ACTIONS = {
+		toggleMenu = function() uiHiddenByClose = not uiHiddenByClose; syncVisibility() end,
+		streamerProof = function() state.streamerProof = not state.streamerProof; syncVisibility() end,
+		godMode = function() state.godMode = not state.godMode; if state.godMode then restoreFullHealth() end end,
+		fastCollect = function() state.fastCollect = not state.fastCollect; if state.fastCollect then refreshWorldInteractablesCache(true); task.defer(runFastCollectCycle) else restorePromptDurations() end end,
+		safeTpWaypoint = function() tpToSelectedWaypoint() end,
+		fastRun = function() state.fastRun = not state.fastRun; applyFastRunToCharacter() end,
+		fly = function() state.fly = not state.fly; if not state.fly then applyFlyToCharacter(0, workspace.CurrentCamera) end end,
+		noclip = function() state.noclip = not state.noclip; applyNoclipToCharacter() end,
+		aimbot = function() state.aimbot = not state.aimbot; if not state.aimbot then stickyTargetPlayer = nil end; syncVisibility() end,
+		silentAim = function() state.silentAim = not state.silentAim; syncVisibility() end,
+		magicBullets = function() state.magicBullets = not state.magicBullets; syncVisibility() end,
+		triggerbot = function() state.triggerbot = not state.triggerbot; syncVisibility() end,
+		carSpeedBoost = function() state.carSpeedBoost = not state.carSpeedBoost end,
+		carFly = function() state.carFly = not state.carFly end,
+		skeletons = function() state.skeletons = not state.skeletons; syncVisibility() end,
+		showNames = function() state.showNames = not state.showNames; syncVisibility() end,
+	}
+	UserInputService.InputBegan:Connect(function(inp, gp)
+		if not isAuthenticated then return end
+		if listeningBindAction then
+			if inp.UserInputType == Enum.UserInputType.Keyboard then
+				local kn = keyCodeToName(inp.KeyCode)
+				if kn then state.keybinds[listeningBindAction] = (inp.KeyCode == Enum.KeyCode.Escape) and "None" or kn end
+				listeningBindAction = nil; listeningBindButton = nil
+				if activePageKey == "Configs" then renderPage("Configs") end
+			end
+			return
+		end
+		if gp or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+		local kn = keyCodeToName(inp.KeyCode)
+		if not kn then return end
+		for bk, cfgName in pairs(state.keybinds) do
+			if cfgName ~= "None" and kn == cfgName and BIND_ACTIONS[bk] then BIND_ACTIONS[bk]() end
+		end
+	end)
+end
+
+Players.PlayerAdded:Connect(function()
+	if playersCountBadge.Parent then playersCountBadge.Text = "Players: " .. tostring(#Players:GetPlayers()) end
+	if uiHooks.players then uiHooks.players() end
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+	clearPlayerSkeletonEntry(plr)
+	if stickyTargetPlayer == plr then stickyTargetPlayer = nil end
+	if selectedTargetPlayer == plr then selectedTargetPlayer = nil end
+	if playersCountBadge.Parent then playersCountBadge.Text = "Players: " .. tostring(#Players:GetPlayers()) end
+	if uiHooks.players then uiHooks.players() end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	if not isAuthenticated then return end
+	if state.streamerProof then
+		mainGui.Enabled = false
+		menuFrame.Visible = false
+		mobileReopenBtn.Visible = false
+		safeSetProp(fovCircle, "Visible", false)
+		for _, e in pairs(skelCache) do hidePlayerSkeletonEntry(e) end
+		return
+	end
+
+	mainGui.Enabled = true
+	local cam = workspace.CurrentCamera
+	if playersCountBadge.Parent then playersCountBadge.Text = "Players: " .. tostring(#Players:GetPlayers()) end
+	menuFrame.Visible = not uiHiddenByClose
+	mobileReopenBtn.Visible = uiHiddenByClose
+
+	local hasCombat = state.aimbot or state.silentAim or state.magicBullets or state.triggerbot
+	if fovCircle then
+		local ref = (state.targetingMethod == "Mouse Pos") and UserInputService:GetMouseLocation() or Vector2.new(cam and cam.ViewportSize.X * 0.5 or 0, cam and cam.ViewportSize.Y * 0.5 or 0)
+		safeSetProp(fovCircle, "Visible", state.fovEnabled and state.showFov)
+		safeSetProp(fovCircle, "Position", Vector2.new(ref.X, ref.Y))
+		safeSetProp(fovCircle, "Radius", state.fovRadius)
+		safeSetProp(fovCircle, "Color", getPaletteEntry(state.fovColorIndex).color)
+	end
+
+	if cam and (hasCombat or state.triggerbot) then
+		local maxSearchDist = state.fovEnabled and state.fovRadius or 9999
+		local ref = (state.targetingMethod == "Mouse Pos") and UserInputService:GetMouseLocation() or Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+		local bestPart, bestPlr, bestDist = nil, nil, maxSearchDist
+
+		if state.stickyAim and stickyTargetPlayer and stickyTargetPlayer.Parent == Players and stickyTargetPlayer ~= player and stickyTargetPlayer.Character then
+			local sHum = stickyTargetPlayer.Character:FindFirstChildOfClass("Humanoid")
+			local sPart = resolveTargetPart(stickyTargetPlayer.Character, state.aimPart)
+			if sHum and sHum.Health > 0 and sPart and isPartVisibleFromCam(cam, sPart.Position, stickyTargetPlayer.Character) then
+				local sp, vis = cam:WorldToViewportPoint(sPart.Position)
+				if vis and sp.Z > 0 then
+					local d = (Vector2.new(sp.X, sp.Y) - Vector2.new(ref.X, ref.Y)).Magnitude
+					if d <= (maxSearchDist * 1.35) then
+						bestPart, bestPlr, bestDist = sPart, stickyTargetPlayer, d
+					end
+				end
+			end
+		end
+
+		if not bestPart then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= player and plr.Character then
+					local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+					local tp = resolveTargetPart(plr.Character, state.aimPart)
+					if hum and hum.Health > 0 and tp and isPartVisibleFromCam(cam, tp.Position, plr.Character) then
+						local sp, vis = cam:WorldToViewportPoint(tp.Position)
+						if vis and sp.Z > 0 then
+							local d = (Vector2.new(sp.X, sp.Y) - Vector2.new(ref.X, ref.Y)).Magnitude
+							if d <= bestDist then bestDist, bestPart, bestPlr = d, tp, plr end
+						end
+					end
+				end
+			end
+		end
+
+		if bestPlr then stickyTargetPlayer = bestPlr else stickyTargetPlayer = nil end
+
+		local aimingInput = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+			or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+			or isTouchActive
+
+		if bestPart and state.aimbot and aimingInput then
+			pcall(function()
+				local targetCf = CFrame.lookAt(cam.CFrame.Position, bestPart.Position)
+				local alpha = math.clamp(state.aimbotSmooth or 0.35, 0.05, 1)
+				cam.CFrame = cam.CFrame:Lerp(targetCf, alpha)
+			end)
+		end
+
+		if bestPart and (state.silentAim or state.magicBullets) and (UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or isTouchActive) then
+			pcall(function()
+				local dir = (bestPart.Position - cam.CFrame.Position)
+				if dir.Magnitude > 0.01 then
+					cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir.Unit)
+				end
+			end)
+		end
+
+		if bestPart and state.triggerbot and bestDist <= math.min(state.fovRadius, 38) and VirtualInputManager then
+			local delayS = state.noDelay and 0 or ((state.triggerDelayMs or 65) / 1000)
+			if (os.clock() - lastTriggerFireTime) >= delayS then
+				lastTriggerFireTime = os.clock()
+				pcall(function()
+					VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+					task.delay(0.02, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0) end) end)
+				end)
+				if state.hitsound then playHitsound() end
+			end
+		end
+	end
+
+	for cachedPlr in pairs(skelCache) do
+		if cachedPlr.Parent ~= Players or not cachedPlr.Character or not cachedPlr.Character.Parent then
+			clearPlayerSkeletonEntry(cachedPlr)
+		end
+	end
+
+	if hasDrawing and cam then
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player then
+				local char = plr.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local head = char and char:FindFirstChild("Head")
+				local activeSkel = state.skeletons and char and char.Parent and hum and hum.Health > 0 and head
+				if not activeSkel then
+					if skelCache[plr] then hidePlayerSkeletonEntry(skelCache[plr]) end
+				else
+					local e = skelCache[plr]
+					if not e then
+						e = { lines = {}, tag = safeNewDrawing("Text") }
+						for _ = 1, #BONE_PAIRS do local l = safeNewDrawing("Line"); safeSetProp(l, "Visible", false); safeSetProp(l, "Thickness", 1.5); table.insert(e.lines, l) end
+						safeSetProp(e.tag, "Visible", false); safeSetProp(e.tag, "Center", true); safeSetProp(e.tag, "Outline", true)
+						skelCache[plr] = e
+					end
+					for i, pr in ipairs(BONE_PAIRS) do
+						local l = e.lines[i]
+						local pA, pB = char:FindFirstChild(pr[1]), char:FindFirstChild(pr[2])
+						if pA and pB and pA:IsA("BasePart") and pB:IsA("BasePart") then
+							local vA, visA = cam:WorldToViewportPoint(pA.Position); local vB, visB = cam:WorldToViewportPoint(pB.Position)
+							if visA and visB and vA.Z > 0 and vB.Z > 0 then
+								safeSetProp(l, "Color", getPaletteEntry(state.skeletonColorIndex).color); safeSetProp(l, "From", Vector2.new(vA.X, vA.Y)); safeSetProp(l, "To", Vector2.new(vB.X, vB.Y)); safeSetProp(l, "Visible", true)
+							else safeSetProp(l, "Visible", false) end
+						else safeSetProp(l, "Visible", false) end
+					end
+					if state.showNames then
+						local sp, vis = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 1.1, 0))
+						if vis and sp.Z > 0 then
+							safeSetProp(e.tag, "Color", getPaletteEntry(state.nameColorIndex).color); safeSetProp(e.tag, "Size", state.nameSize); safeSetProp(e.tag, "Text", plr.DisplayName); safeSetProp(e.tag, "Position", Vector2.new(sp.X, sp.Y)); safeSetProp(e.tag, "Visible", true)
+						else safeSetProp(e.tag, "Visible", false) end
+					else safeSetProp(e.tag, "Visible", false) end
+				end
+			end
+		end
+	end
+
+	local seat, _, root = getVehicleSeatAndRoot()
+	if seat and root then
+		if state.carFly then
+			local mv = Vector3.zero
+			if cam then
+				if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv += cam.CFrame.LookVector end
+				if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv -= cam.CFrame.LookVector end
+				if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv += cam.CFrame.RightVector end
+				if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv -= cam.CFrame.RightVector end
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv += Vector3.new(0, 1, 0) end
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then mv -= Vector3.new(0, 1, 0) end
+			pcall(function() root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero; if mv.Magnitude > 0 then root.CFrame += mv.Unit * state.carFlySpeed * dt end end)
+		elseif state.carSpeedBoost and math.abs(seat.Throttle) > 0.05 then
+			pcall(function()
+				local look = root.CFrame.LookVector; local flat = Vector3.new(look.X, 0, look.Z)
+				if flat.Magnitude > 0.01 then
+					local rev = seat.Throttle < 0
+					local spd = rev and (seat.Throttle * (state.carReverseSpeed or 24)) or (seat.Throttle * state.carSpeed)
+					local tv = flat.Unit * spd
+					local ch = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+					local bl = ch:Lerp(tv, rev and math.clamp((dt or (1/60)) * 10, 0.08, 0.45) or 1)
+					root.AssemblyLinearVelocity = Vector3.new(bl.X, root.AssemblyLinearVelocity.Y, bl.Z)
+				end
+			end)
+		end
+	end
+
+	if state.godMode then restoreFullHealth() else updateHealthMeter() end
+	if not safeTpBusy and state.fastCollect then runFastCollectCycle() end
+	if state.fastRun then applyFastRunToCharacter() else updateFastRunMeter() end
+	if state.fly and not safeTpBusy then applyFlyToCharacter(dt, cam) end
+	if state.noclip then applyNoclipToCharacter() end
+end)
